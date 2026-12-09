@@ -85,7 +85,8 @@
             <a href="#relatorios" class="nav-item advanced-only" data-page="relatorios" onclick="navigate('relatorios', this); return false;"><i class="fa-solid fa-file-invoice-dollar"></i> Relatórios &amp; DRE</a>
             <a href="#simulacoes" class="nav-item advanced-only" data-page="simulacoes" onclick="navigate('simulacoes', this); return false;"><i class="fa-solid fa-flask"></i> Simulações &amp; FIRE</a>
 
-            <div class="nav-group-label">Conta</div>
+            <div class="nav-group-label">Conta &amp; Ajuda</div>
+            <a href="#tutorial" class="nav-item" data-page="tutorial" onclick="navigate('tutorial', this); return false;"><i class="fa-solid fa-book-open"></i> Tutorial: API &amp; CSV <span class="nav-pill" style="background:var(--info-soft); color:var(--accent);">GUIA</span></a>
             <a href="#config" class="nav-item" data-page="config" onclick="navigate('config', this); return false;"><i class="fa-solid fa-shield-halved"></i> Segurança &amp; Config</a>
 
             <div class="mode-upgrade-card simple-only" onclick="setExperienceMode('advanced')" role="button" tabindex="0">
@@ -133,11 +134,11 @@
                     <i class="fa-regular fa-eye" id="privacyToggleIcon"></i>
                 </button>
 
-                <button class="icon-btn" onclick="lockSessionManual()" title="Bloquear tela agora (Privacidade rápida)">
+                <button class="icon-btn hide-xs" onclick="lockSessionManual()" title="Bloquear tela agora (Privacidade rápida)">
                     <i class="fa-solid fa-lock"></i>
                 </button>
 
-                <button class="icon-btn" onclick="toggleTheme()" title="Alternar Tema Claro / Escuro">
+                <button class="icon-btn hide-xs" onclick="toggleTheme()" title="Alternar Tema Claro / Escuro">
                     <i class="fa-solid fa-moon" id="themeToggleIcon"></i>
                 </button>
 
@@ -146,7 +147,7 @@
                     <span class="badge" id="notifBadge"></span>
                 </button>
 
-                <div class="profile-selector" id="profileSelector" style="position:relative;">
+                <div class="profile-selector hide-xs" id="profileSelector" style="position:relative;">
                     <button class="btn btn-outline btn-sm" onclick="toggleProfileDropdown()">
                         <i class="fa-solid fa-layer-group" style="color:var(--accent);"></i>
                         <span id="currentProfileName">Pessoal</span>
@@ -161,7 +162,7 @@
                     </div>
                 </div>
 
-                <div class="avatar" id="topbarAvatar">AU</div>
+                <div class="avatar hide-sm" id="topbarAvatar">AU</div>
                 <button class="btn btn-outline btn-sm" onclick="handleLogout()" title="Sair / Trocar Conta">
                     <i class="fa-solid fa-right-from-bracket"></i> <span class="hide-sm">Sair</span>
                 </button>
@@ -486,6 +487,7 @@
                         <p class="subtitle">Conecte bancos via Open Finance (Pluggy/Belvo/OAuth2), sincronize extratos e importe arquivos OFX/CSV.</p>
                     </div>
                     <div class="header-btn-group">
+                        <button class="btn btn-outline" onclick="navigate('tutorial', document.querySelector('[data-page=tutorial]'))"><i class="fa-solid fa-book-open"></i> Ver Tutorial</button>
                         <button class="btn btn-outline" onclick="syncAllBanks()"><i class="fa-solid fa-arrows-rotate"></i> Sincronizar Todas</button>
                         <button class="btn btn-primary" onclick="openBankModal()"><i class="fa-solid fa-plus"></i> Conectar Instituição</button>
                     </div>
@@ -553,14 +555,15 @@
                                     <option value="belvo">Belvo Open Finance</option>
                                     <option value="inter">API Direta Banco Inter (OAuth2 mTLS)</option>
                                     <option value="mercadopago">API Mercado Pago / Asaas PIX</option>
+                                    <option value="custom_proxy">Meu Backend / Proxy Próprio (Produção)</option>
                                     <option value="sandbox">Sandbox Open Finance Brasil (Simulador)</option>
                                 </select>
                             </div>
                             <div class="form-group">
                                 <label>Ambiente</label>
                                 <select class="form-control" id="apiEnvSelect">
-                                    <option value="sandbox">Sandbox (Simulador)</option>
-                                    <option value="production">Produção (Requer Backend)</option>
+                                    <option value="sandbox">Sandbox (Simulador Local)</option>
+                                    <option value="production">Produção (Requisição Real HTTP)</option>
                                 </select>
                             </div>
                         </div>
@@ -587,8 +590,8 @@
                         </div>
 
                         <div class="header-btn-group">
-                            <button class="btn btn-primary" onclick="testApiHandshake()"><i class="fa-solid fa-bolt"></i> Simular Handshake</button>
-                            <button class="btn btn-outline" onclick="saveApiGatewayConfig()"><i class="fa-solid fa-floppy-disk"></i> Salvar Config (sem segredo)</button>
+                            <button class="btn btn-primary" onclick="testApiHandshake()"><i class="fa-solid fa-bolt"></i> Testar Conexão API</button>
+                            <button class="btn btn-outline" onclick="saveApiGatewayConfig()"><i class="fa-solid fa-floppy-disk"></i> Salvar Config</button>
                             <button class="btn btn-outline btn-sm" onclick="clearApiConsole()" style="margin-left:auto;">Limpar Log</button>
                         </div>
 
@@ -596,27 +599,43 @@
                     </div>
 
                     <!-- Importação OFX / CSV -->
-                    <div class="card">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+                    <div class="card" id="statementImporterCard">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
                             <div>
                                 <h2 style="margin-bottom:2px;"><i class="fa-solid fa-file-import" style="color:var(--success); margin-right:8px;"></i>Importador de Extratos (OFX / CSV)</h2>
-                                <p class="subtitle">Concilie extratos de Nubank, Itaú, Inter, Bradesco ou Santander com categorização automática</p>
+                                <p class="subtitle">Compatível com Nubank (Conta e Fatura), Inter, Itaú, Bradesco, Santander, BB e C6</p>
                             </div>
+                            <button class="btn btn-outline btn-sm" onclick="navigate('tutorial', document.querySelector('[data-page=tutorial]'))"><i class="fa-solid fa-circle-question"></i> Como exportar?</button>
                         </div>
 
                         <div class="dropzone" id="statementDropzone" onclick="document.getElementById('statementFileInput').click()">
                             <i class="fa-solid fa-cloud-arrow-up"></i>
-                            <div style="font-weight:700; font-size:14px; margin-bottom:4px;">Arraste seu arquivo .OFX ou .CSV aqui</div>
-                            <div style="font-size:12px; color:var(--text-sec);">ou clique para selecionar do computador (extrato bancário ou fatura)</div>
+                            <div style="font-weight:700; font-size:14px; margin-bottom:4px;">Toque ou arraste seu arquivo .CSV ou .OFX aqui</div>
+                            <div style="font-size:12px; color:var(--text-sec);">Detecta automaticamente colunas, datas BR/ISO, acentos e duplicatas</div>
                             <input type="file" id="statementFileInput" accept=".ofx,.qfx,.csv,.txt" style="display:none;">
                         </div>
 
-                        <div style="display:flex; gap:10px; align-items:center; margin-top:14px; flex-wrap:wrap;">
-                            <button class="btn btn-outline btn-sm" onclick="loadSampleStatement()"><i class="fa-solid fa-wand-magic-sparkles"></i> Carregar Extrato Exemplo (Nubank/Itaú)</button>
+                        <div style="display:flex; gap:8px; align-items:center; margin-top:14px; flex-wrap:wrap;">
+                            <button class="btn btn-outline btn-sm" onclick="downloadTemplateCSV()"><i class="fa-solid fa-file-arrow-down"></i> Baixar Modelo CSV</button>
+                            <button class="btn btn-outline btn-sm" onclick="loadSampleStatement()"><i class="fa-solid fa-wand-magic-sparkles"></i> Testar Exemplo</button>
                             <span style="font-size:12px; color:var(--text-muted);" id="statementStatusLabel">Nenhum arquivo carregado</span>
                         </div>
 
                         <div id="statementPreviewWrap" style="display:none; margin-top:16px;">
+                            <div class="statement-options-bar">
+                                <label class="check-pill">
+                                    <input type="checkbox" id="statementInvertSign" onchange="toggleStatementInvertSign()">
+                                    <span>Fatura de Cartão (inverter sinal)</span>
+                                </label>
+                                <label class="check-pill">
+                                    <input type="checkbox" id="statementSkipDuplicates" checked>
+                                    <span>Ignorar duplicatas</span>
+                                </label>
+                                <label class="check-pill">
+                                    <input type="checkbox" id="statementUpdateBalance">
+                                    <span>Atualizar saldo da conta</span>
+                                </label>
+                            </div>
                             <div class="form-row" style="align-items:end; margin-bottom:10px;">
                                 <div class="form-group" style="margin-bottom:0;">
                                     <label>Vincular ao Banco / Conta</label>
@@ -626,10 +645,10 @@
                                     <i class="fa-solid fa-check-double"></i> Importar (<span id="statementPreviewCount">0</span>)
                                 </button>
                             </div>
-                            <div class="table-container" style="max-height:230px; overflow-y:auto; border:1px solid var(--border-color); border-radius:10px;">
+                            <div class="table-container" style="max-height:260px; overflow-y:auto; border:1px solid var(--border-color); border-radius:10px;">
                                 <table>
                                     <thead>
-                                        <tr><th>Data</th><th>Descrição</th><th>Categoria Sugerida</th><th>Tipo</th><th>Valor</th></tr>
+                                        <tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Tipo</th><th>Valor</th><th></th></tr>
                                     </thead>
                                     <tbody id="statementPreviewBody"></tbody>
                                 </table>
@@ -1057,6 +1076,184 @@
                 </div>
             </div>
 
+            <!-- ==================== TUTORIAL: API BANCÁRIA & CSV/OFX ==================== -->
+            <div id="tutorial" class="page">
+                <div class="header-actions">
+                    <div>
+                        <h1>Tutorial: Importar CSV/OFX &amp; Conectar Bancos na API</h1>
+                        <p class="subtitle">Guia passo a passo para trazer seus extratos bancários em segundos ou integrar via Open Finance.</p>
+                    </div>
+                    <div class="header-btn-group">
+                        <button class="btn btn-outline" onclick="downloadTemplateCSV()"><i class="fa-solid fa-file-arrow-down"></i> Baixar Modelo CSV</button>
+                        <button class="btn btn-primary" onclick="openCsvImporterFromTutorial()"><i class="fa-solid fa-file-import"></i> Abrir Importador Agora</button>
+                    </div>
+                </div>
+
+                <!-- Abas internas do Tutorial -->
+                <div class="filter-bar">
+                    <div class="filter-pills" id="tutorialTabPills">
+                        <button type="button" class="filter-pill active" onclick="switchTutorialTab('csv', this)"><i class="fa-solid fa-file-csv" style="margin-right:6px;"></i>Importar Extrato CSV / OFX (Mais Fácil)</button>
+                        <button type="button" class="filter-pill" onclick="switchTutorialTab('api', this)"><i class="fa-solid fa-plug" style="margin-right:6px;"></i>Conectar Bancos via API (Open Finance)</button>
+                    </div>
+                </div>
+
+                <!-- SUB-ABA 1: TUTORIAL CSV / OFX -->
+                <div id="tutorialTabCsv" class="tutorial-panel active">
+                    <div class="card" style="margin-bottom:20px; background:linear-gradient(135deg, rgba(16,185,129,0.10), rgba(56,189,248,0.08)); border-color:rgba(16,185,129,0.28);">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap;">
+                            <div>
+                                <h2 style="margin-bottom:4px;"><i class="fa-solid fa-circle-check" style="color:var(--success); margin-right:8px;"></i>Por que começar por CSV ou OFX?</h2>
+                                <p class="subtitle">É <strong>100% gratuito</strong>, funciona com qualquer banco brasileiro, <strong>não pede senha do banco</strong> e categoriza seus gastos automaticamente sem duplicar lançamentos.</p>
+                            </div>
+                            <button class="btn btn-success" onclick="openCsvImporterFromTutorial()"><i class="fa-solid fa-cloud-arrow-up"></i> Importar Meu Arquivo</button>
+                        </div>
+                    </div>
+
+                    <div class="grid-3" style="margin-bottom:20px;">
+                        <div class="card tutorial-step-card">
+                            <div class="tutorial-step-num">1</div>
+                            <h2 style="margin-bottom:6px;">Baixe o extrato no banco</h2>
+                            <p class="subtitle" style="line-height:1.55;">No aplicativo ou site do seu banco, exporte o extrato do mês em <strong>.OFX</strong> (melhor precisão) ou <strong>.CSV</strong>. Veja abaixo o caminho exato de cada banco.</p>
+                        </div>
+                        <div class="card tutorial-step-card">
+                            <div class="tutorial-step-num">2</div>
+                            <h2 style="margin-bottom:6px;">Suba no Importador Aureon</h2>
+                            <p class="subtitle" style="line-height:1.55;">Toque em <strong>Abrir Importador Agora</strong> e selecione o arquivo. O Aureon reconhece automaticamente colunas de Nubank, Inter, Itaú e planilhas, inclusive acentos e datas.</p>
+                        </div>
+                        <div class="card tutorial-step-card">
+                            <div class="tutorial-step-num">3</div>
+                            <h2 style="margin-bottom:6px;">Revise e confirme</h2>
+                            <p class="subtitle" style="line-height:1.55;">Confira a prévia antes de salvar: você pode ajustar categorias, marcar <strong>Fatura de Cartão</strong> (se gastos vierem positivos) e deixar <strong>Ignorar duplicatas</strong> ligado.</p>
+                        </div>
+                    </div>
+
+                    <div class="grid-2">
+                        <div class="card">
+                            <h2><i class="fa-solid fa-building-columns" style="color:var(--accent); margin-right:8px;"></i>Como exportar em cada banco brasileiro</h2>
+                            <div class="bank-guide-list">
+                                <div class="bank-guide-item">
+                                    <div class="bank-guide-head"><span class="bank-mini-dot" style="background:#8A05BE;"></span><strong>Nubank (Conta e Cartão)</strong><span class="tag">CSV &amp; OFX</span></div>
+                                    <p><strong>Conta:</strong> App Nubank → <em>Conta</em> → <em>Pedir extrato</em> → escolha o mês → formato <strong>CSV</strong> ou <strong>OFX</strong> (recebe no e-mail).<br><strong>Cartão:</strong> Em <em>Fatura</em> → <em>Exportar CSV</em>. Ao subir no Aureon, marque <strong>"Fatura de Cartão (inverter sinal)"</strong>!</p>
+                                </div>
+                                <div class="bank-guide-item">
+                                    <div class="bank-guide-head"><span class="bank-mini-dot" style="background:#FF7A00;"></span><strong>Banco Inter (PF e PJ)</strong><span class="tag">CSV &amp; OFX</span></div>
+                                    <p>App ou Internet Banking → <em>Extrato</em> → filtre o período → toque em <em>Exportar</em> → escolha <strong>CSV</strong> ou <strong>OFX</strong>. O Aureon ignora automaticamente o cabeçalho extra do Inter.</p>
+                                </div>
+                                <div class="bank-guide-item">
+                                    <div class="bank-guide-head"><span class="bank-mini-dot" style="background:#EC7000;"></span><strong>Itaú Unibanco</strong><span class="tag">OFX / TXT / CSV</span></div>
+                                    <p>Internet Banking → <em>Conta Corrente</em> → <em>Extrato</em> → selecione o período → <em>Salvar em outros formatos</em> → escolha <strong>OFX (Money 2000+)</strong> ou <strong>Excel/CSV</strong>.</p>
+                                </div>
+                                <div class="bank-guide-item">
+                                    <div class="bank-guide-head"><span class="bank-mini-dot" style="background:#CC092F;"></span><strong>Bradesco, Santander, BB &amp; C6</strong><span class="tag">OFX / CSV</span></div>
+                                    <p>Acesse o menu <em>Extratos</em> no Internet Banking → clique em <em>Exportar / Download</em> → prefira o formato <strong>OFX</strong> (padrão universal bancário) ou <strong>CSV</strong>.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <h2><i class="fa-solid fa-table" style="color:var(--success); margin-right:8px;"></i>Formato para Planilha Própria (Excel / Sheets)</h2>
+                            <p class="subtitle" style="margin-bottom:14px; line-height:1.5;">Quer importar uma planilha sua? Salve como <strong>CSV UTF-8</strong> usando ponto e vírgula (<code>;</code>) ou vírgula (<code>,</code>). Valores negativos são gastos e positivos são entradas:</p>
+                            <div class="code-snippet-wrap">
+                                <div class="code-snippet-header">
+                                    <span>modelo_aureon.csv</span>
+                                    <button class="btn btn-outline btn-sm" onclick="copyTextSnippet('csvModelCode', 'Modelo CSV copiado!')"><i class="fa-regular fa-copy"></i> Copiar</button>
+                                </div>
+                                <pre class="code-snippet" id="csvModelCode">Data;Descricao;Valor
+05/12/2026;Salario Mensal;5500,00
+06/12/2026;Aluguel Apartamento;-1800,00
+10/12/2026;Supermercado;-485,90
+15/12/2026;Dividendos FII MXRF11;142,50
+18/12/2026;Uber e Transporte;-74,30</pre>
+                            </div>
+                            <div class="header-btn-group" style="margin-top:14px;">
+                                <button class="btn btn-outline btn-sm" onclick="downloadTemplateCSV()"><i class="fa-solid fa-download"></i> Baixar arquivo .CSV pronto</button>
+                                <button class="btn btn-primary btn-sm" onclick="openCsvImporterFromTutorial(true)"><i class="fa-solid fa-play"></i> Testar no Importador agora</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SUB-ABA 2: TUTORIAL API OPEN FINANCE -->
+                <div id="tutorialTabApi" class="tutorial-panel">
+                    <div class="security-notice" style="margin-bottom:20px;">
+                        <i class="fa-solid fa-shield-halved" style="font-size:16px;"></i>
+                        <span><strong>Importante sobre APIs Bancárias Reais:</strong> sites estáticos no navegador (como GitHub Pages) <strong>não podem</strong> guardar o <code>Client Secret</code> nem enviar certificados mTLS diretamente por segurança (além de os bancos bloquearem via CORS). Para sincronização automática real, você usa um <strong>pequeno Proxy/Backend</strong> gratuito (Firebase Cloud Function ou Vercel Function) que faz a ponte segura entre o Aureon e o Open Finance.</span>
+                    </div>
+
+                    <div class="grid-2" style="margin-bottom:20px;">
+                        <div class="card">
+                            <h2><i class="fa-solid fa-diagram-project" style="color:var(--accent); margin-right:8px;"></i>Passo a passo com Pluggy (Open Finance Brasil)</h2>
+                            <div class="bank-guide-list">
+                                <div class="bank-guide-item">
+                                    <div class="bank-guide-head"><span class="tutorial-badge">Passo 1</span><strong>Criar conta no Pluggy</strong></div>
+                                    <p>Acesse <strong>dashboard.pluggy.ai</strong> e crie uma conta gratuita (Sandbox). Lá você recebe seu <code>CLIENT_ID</code> e <code>CLIENT_SECRET</code>.</p>
+                                </div>
+                                <div class="bank-guide-item">
+                                    <div class="bank-guide-head"><span class="tutorial-badge">Passo 2</span><strong>Publicar o Proxy Seguro (grátis)</strong></div>
+                                    <p>Crie uma função serverless (na <strong>Vercel</strong>, <strong>Cloudflare Workers</strong> ou <strong>Firebase Functions</strong>) com o código ao lado e coloque <code>PLUGGY_CLIENT_ID</code> e <code>PLUGGY_CLIENT_SECRET</code> nas variáveis de ambiente do servidor — nunca no frontend.</p>
+                                </div>
+                                <div class="bank-guide-item">
+                                    <div class="bank-guide-head"><span class="tutorial-badge">Passo 3</span><strong>Configurar URL no Aureon</strong></div>
+                                    <p>Vá em <strong>Open Finance &amp; API</strong> → selecione <strong>Meu Backend / Proxy Próprio</strong> → mude Ambiente para <strong>Produção</strong> → cole a URL do seu proxy e clique em <strong>Testar Conexão API</strong>.</p>
+                                </div>
+                                <div class="bank-guide-item">
+                                    <div class="bank-guide-head"><span class="tutorial-badge">Passo 4</span><strong>Autorizar banco no Open Finance</strong></div>
+                                    <p>O widget oficial redireciona você para o app do seu banco (consentimento oficial do Banco Central, <strong>somente leitura</strong>). Seu extrato e saldo passam a sincronizar automaticamente.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <h2><i class="fa-solid fa-code" style="color:var(--purple); margin-right:8px;"></i>Código Pronto do Proxy (Vercel / Node.js)</h2>
+                            <p class="subtitle" style="margin-bottom:12px;">Salve como <code>api/pluggy-auth.js</code> na Vercel (ou adapte em Firebase Functions) para autenticar com segurança sem expor seu <code>Client Secret</code>:</p>
+                            <div class="code-snippet-wrap">
+                                <div class="code-snippet-header">
+                                    <span>api/pluggy-auth.js</span>
+                                    <button class="btn btn-outline btn-sm" onclick="copyTextSnippet('apiProxyCode', 'Código do Proxy copiado!')"><i class="fa-regular fa-copy"></i> Copiar Código</button>
+                                </div>
+                                <pre class="code-snippet" id="apiProxyCode">export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', 'https://zamblma.github.io');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.status(200).end();
+
+  const authRes = await fetch('https://api.pluggy.ai/auth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      clientId: process.env.PLUGGY_CLIENT_ID,
+      clientSecret: process.env.PLUGGY_CLIENT_SECRET
+    })
+  });
+  const { apiKey } = await authRes.json();
+  const tokRes = await fetch('https://api.pluggy.ai/connect_token', {
+    method: 'POST',
+    headers: { 'X-API-KEY': apiKey }
+  });
+  return res.status(tokRes.status).json(await tokRes.json());
+}</pre>
+                            </div>
+                            <div class="header-btn-group" style="margin-top:14px;">
+                                <button class="btn btn-primary btn-sm" onclick="openApiConfigFromTutorial()"><i class="fa-solid fa-sliders"></i> Ir para Configuração de API</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <h2><i class="fa-solid fa-circle-info" style="color:var(--warning); margin-right:8px;"></i>API Direta Banco Inter (PJ) &amp; Mercado Pago</h2>
+                        <div class="grid-2" style="margin-bottom:0;">
+                            <div class="bank-guide-item">
+                                <div class="bank-guide-head"><span class="bank-mini-dot" style="background:#FF7A00;"></span><strong>Banco Inter (OAuth2 + mTLS)</strong></div>
+                                <p>No Internet Banking PJ → <em>Soluções para sua empresa → Aplicações → Nova Aplicação</em> → marque <code>extrato.read</code> → baixe o certificado <code>.crt</code> e a chave <code>.key</code>. Por exigir certificado mTLS, a chamada deve partir obrigatoriamente do seu backend Node.js/Cloud Function.</p>
+                            </div>
+                            <div class="bank-guide-item">
+                                <div class="bank-guide-head"><span class="bank-mini-dot" style="background:#009EE3;"></span><strong>Mercado Pago / Asaas</strong></div>
+                                <p>No painel de desenvolvedores, gere seu <code>Access Token</code> de produção e guarde-o nas variáveis de ambiente do proxy. Configure o Webhook apontando para o seu backend salvar cada PIX recebido direto no Firestore do seu usuário.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- ==================== CONFIGURAÇÕES ==================== -->
             <div id="config" class="page">
                 <div class="header-actions">
@@ -1197,6 +1394,29 @@
         </div>
     </main>
 </div>
+
+<!-- MOBILE BOTTOM NAVIGATION BAR (Celulares) -->
+<nav class="mobile-bottom-nav" aria-label="Navegação rápida celular">
+    <button type="button" class="mob-nav-item active" data-mob-page="dashboard" onclick="navigate('dashboard')">
+        <i class="fa-solid fa-house"></i>
+        <span>Início</span>
+    </button>
+    <button type="button" class="mob-nav-item" data-mob-page="receitas" onclick="navigate('receitas')">
+        <i class="fa-solid fa-arrow-trend-up"></i>
+        <span>Entradas</span>
+    </button>
+    <button type="button" class="mob-nav-add" onclick="openTransactionModal()" aria-label="Novo Lançamento">
+        <i class="fa-solid fa-plus"></i>
+    </button>
+    <button type="button" class="mob-nav-item" data-mob-page="despesas" onclick="navigate('despesas')">
+        <i class="fa-solid fa-arrow-trend-down"></i>
+        <span>Gastos</span>
+    </button>
+    <button type="button" class="mob-nav-item" data-mob-page="tutorial" onclick="toggleSidebar(true)">
+        <i class="fa-solid fa-bars"></i>
+        <span>Menu</span>
+    </button>
+</nav>
 
 <!-- ==================== MODAIS ==================== -->
 

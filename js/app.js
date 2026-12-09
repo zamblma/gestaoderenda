@@ -421,6 +421,7 @@ function destroyChart(id) {
 function navigate(pageId, el) {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    document.querySelectorAll('.mob-nav-item').forEach(n => n.classList.remove('active'));
     const targetPage = document.getElementById(pageId);
     if (targetPage) targetPage.classList.add('active');
     if (el) {
@@ -429,6 +430,10 @@ function navigate(pageId, el) {
         const match = document.querySelector(`.nav-item[data-page="${pageId}"]`);
         if (match) match.classList.add('active');
     }
+    const mobMatch = document.querySelector(`.mob-nav-item[data-mob-page="${pageId}"]`);
+    if (mobMatch) mobMatch.classList.add('active');
+    const contentArea = document.querySelector('.content-area');
+    if (contentArea) contentArea.scrollTop = 0;
     toggleSidebar(false);
     chartDefaults();
     renderPage(pageId);
@@ -1289,6 +1294,57 @@ async function renderPage(pageId) {
         calcularFIRE();
     }
     if (pageId === 'config') await renderConfig();
+    if (pageId === 'tutorial') {
+        /* static interactive guide ready */
+    }
+}
+
+/* ---------- TUTORIAL HELPERS ---------- */
+function switchTutorialTab(tab, btn) {
+    document.querySelectorAll('#tutorialTabPills .filter-pill').forEach(p => p.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    const csvPanel = document.getElementById('tutorialTabCsv');
+    const apiPanel = document.getElementById('tutorialTabApi');
+    if (csvPanel) csvPanel.classList.toggle('active', tab === 'csv');
+    if (apiPanel) apiPanel.classList.toggle('active', tab === 'api');
+}
+
+async function copyTextSnippet(elementId, successMsg = 'Copiado para a área de transferência!') {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    const text = el.textContent || '';
+    try {
+        await navigator.clipboard.writeText(text);
+        showToast(successMsg, 'success');
+    } catch (e) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(successMsg, 'success');
+    }
+}
+
+function openCsvImporterFromTutorial(loadExample = false) {
+    navigate('bancos', document.querySelector('.nav-item[data-page="bancos"]'));
+    setTimeout(() => {
+        const card = document.getElementById('statementImporterCard');
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (loadExample) loadSampleStatement();
+    }, 180);
+}
+
+function openApiConfigFromTutorial() {
+    if (userPrefs.experienceMode !== 'advanced') {
+        setExperienceMode('advanced', true);
+    }
+    navigate('bancos', document.querySelector('.nav-item[data-page="bancos"]'));
+    setTimeout(() => {
+        const el = document.getElementById('apiProviderSelect');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 180);
 }
 
 function getMonthTransactions(transactions, yr = selectedYear, mo = selectedMonth) {
@@ -1701,15 +1757,19 @@ function clearApiConsole() {
 function onProviderChange() {
     const p = document.getElementById('apiProviderSelect')?.value;
     const baseInput = document.getElementById('apiBaseUrl');
+    const envSel = document.getElementById('apiEnvSelect');
     if (!baseInput) return;
     const urls = {
         pluggy: 'https://api.pluggy.ai/v1',
         belvo: 'https://sandbox.belvo.com/api',
         inter: 'https://cdpj.partners.bancointer.com.br/banking/v2',
         mercadopago: 'https://api.mercadopago.com/v1',
+        custom_proxy: 'https://seu-projeto.vercel.app/api/pluggy-auth',
         sandbox: 'https://openfinance.sandbox.bcb.gov.br/open-banking'
     };
     baseInput.value = urls[p] || urls.pluggy;
+    if (p === 'custom_proxy' && envSel) envSel.value = 'production';
+    if (p === 'sandbox' && envSel) envSel.value = 'sandbox';
 }
 
 function loadApiGatewayConfigUI() {
@@ -1725,8 +1785,8 @@ function loadApiGatewayConfigUI() {
     }
     const consoleEl = document.getElementById('apiConsoleLog');
     if (consoleEl && !consoleEl.children.length) {
-        appendApiLog('Simulador Open Finance Aureon pronto (modo local seguro).', 'ok');
-        appendApiLog('Segredos de API não são gravados no navegador. Use "Importador OFX/CSV" para conciliar extratos reais.', 'info');
+        appendApiLog('Gateway Open Finance Aureon pronto. Em Sandbox simula localmente; em Produção testa seu Backend Proxy real.', 'ok');
+        appendApiLog('Dica: veja o passo a passo completo na aba "Tutorial: API & CSV" ou importe seu extrato CSV/OFX ao lado.', 'info');
     }
 }
 
@@ -1750,17 +1810,60 @@ async function testApiHandshake() {
     const env = document.getElementById('apiEnvSelect').value;
     const baseUrl = document.getElementById('apiBaseUrl').value.trim();
     const clientId = document.getElementById('apiClientId').value.trim() || 'sandbox_client_id';
+    const statusEl = document.getElementById('kpiGatewayStatus');
+    const trendEl = document.getElementById('kpiGatewayTrend');
 
-    appendApiLog(`[SIMULADOR] POST ${baseUrl}/auth/token (client_id=${clientId}, env=${env})...`, 'info');
-    document.getElementById('kpiGatewayStatus').textContent = 'Simulando...';
+    if (!baseUrl || !/^https?:\/\//i.test(baseUrl)) {
+        appendApiLog('URL inválida. Informe uma URL iniciando com https://', 'err');
+        showToast('Informe um Endpoint Base URL válido (https://...).', 'warning');
+        return;
+    }
 
-    await new Promise(r => setTimeout(r, 550));
-    appendApiLog(`[SIMULADOR] HTTP 200 OK — Fluxo OAuth2 validado em ambiente sandbox.`, 'ok');
-    await new Promise(r => setTimeout(r, 350));
-    appendApiLog(`[SIMULADOR] GET ${baseUrl}/open-finance/consents?provider=${provider} -> Consentimento ATIVO.`, 'ok');
-    document.getElementById('kpiGatewayStatus').textContent = 'Sandbox Ativo';
-    document.getElementById('kpiGatewayTrend').textContent = `Simulador: ${provider.toUpperCase()} (${env})`;
-    showToast(`Simulação ${provider.toUpperCase()} concluída!`, 'success');
+    // Modo Sandbox / Simulador local
+    if (env === 'sandbox' || provider === 'sandbox') {
+        appendApiLog(`[SANDBOX] POST ${baseUrl}/auth/token (client_id=${clientId})...`, 'info');
+        if (statusEl) statusEl.textContent = 'Simulando...';
+        await new Promise(r => setTimeout(r, 480));
+        appendApiLog(`[SANDBOX] HTTP 200 OK — Fluxo OAuth2 simulado com sucesso.`, 'ok');
+        await new Promise(r => setTimeout(r, 300));
+        appendApiLog(`[SANDBOX] Para conexão real com seu banco, selecione "Meu Backend / Proxy Próprio" e veja a aba Tutorial.`, 'info');
+        if (statusEl) statusEl.textContent = 'Sandbox Ativo';
+        if (trendEl) trendEl.textContent = `Simulador: ${provider.toUpperCase()}`;
+        showToast(`Simulação ${provider.toUpperCase()} concluída!`, 'success');
+        return;
+    }
+
+    // Modo Produção: tentativa de conexão HTTP real (ex.: Backend Proxy do usuário)
+    appendApiLog(`[PRODUÇÃO] Testando conexão HTTP real em ${baseUrl}...`, 'info');
+    if (statusEl) statusEl.textContent = 'Conectando...';
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 7000);
+    try {
+        const res = await fetch(baseUrl, {
+            method: provider === 'custom_proxy' ? 'POST' : 'GET',
+            headers: { 'Content-Type': 'application/json' },
+            signal: ctrl.signal
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+            appendApiLog(`HTTP ${res.status} OK — Endpoint respondeu com sucesso!`, 'ok');
+            if (statusEl) statusEl.textContent = 'Conectado';
+            if (trendEl) trendEl.textContent = `Produção (${provider.toUpperCase()})`;
+            showToast(`Conexão real estabelecida (HTTP ${res.status})!`, 'success');
+        } else {
+            appendApiLog(`HTTP ${res.status} (${res.statusText}) — O servidor respondeu, mas recusou a autenticação/rota.`, 'warn');
+            if (statusEl) statusEl.textContent = `HTTP ${res.status}`;
+            if (trendEl) trendEl.textContent = 'Verifique credenciais/rota no backend';
+            showToast(`Endpoint retornou HTTP ${res.status}. Veja o console de log.`, 'warning');
+        }
+    } catch (err) {
+        clearTimeout(timer);
+        appendApiLog(`Falha na requisição direta: ${err.message}`, 'err');
+        appendApiLog('Motivo comum: APIs bancárias bloqueiam chamadas diretas do navegador (CORS/mTLS). Use o Proxy pronto na aba "Tutorial: API & CSV".', 'warn');
+        if (statusEl) statusEl.textContent = 'Requer Proxy';
+        if (trendEl) trendEl.textContent = 'Veja o guia na aba Tutorial';
+        showToast('Bloqueado por CORS/rede. Veja o passo a passo do Proxy na aba Tutorial.', 'warning');
+    }
 }
 
 async function syncBankAccount(bankId) {
@@ -1768,33 +1871,41 @@ async function syncBankAccount(bankId) {
     const bank = banks.find(b => b.id === bankId);
     if (!bank) return;
 
-    appendApiLog(`Iniciando sincronização Open Finance: ${bank.instituicao} (${bank.agenciaConta || bank.id})...`, 'info');
-    await new Promise(r => setTimeout(r, 450));
+    appendApiLog(`Verificando sincronização: ${bank.instituicao} (${bank.agenciaConta || bank.id})...`, 'info');
+    await new Promise(r => setTimeout(r, 380));
 
-    // Slight realistic yield/cashback or pending settlement check
-    const delta = parseFloat((Math.random() * 45 + 5).toFixed(2));
-    bank.saldo = parseFloat(((parseFloat(bank.saldo) || 0) + delta).toFixed(2));
     bank.lastSync = new Date().toISOString();
     bank.status = 'Conectada';
 
-    await upsertDoc('banks', bank);
-    await upsertDoc('transactions', {
-        tipo: 'receita',
-        classificacao: 'Passiva',
-        descricao: `Rendimento / Cashback API — ${bank.instituicao}`,
-        valor: delta,
-        data: new Date().toISOString().split('T')[0],
-        categoria: 'Rendimentos Renda Fixa',
-        conta: bank.instituicao,
-        metodo: 'Crédito em Conta',
-        recorrencia: 'Única',
-        status: 'Confirmado',
-        source: 'Open Finance Sync'
-    });
+    if (isDemoMode) {
+        // Apenas no Modo Demo gera exemplo didático de conciliação
+        const delta = parseFloat((Math.random() * 35 + 5).toFixed(2));
+        bank.saldo = parseFloat(((parseFloat(bank.saldo) || 0) + delta).toFixed(2));
+        await upsertDoc('banks', bank);
+        await upsertDoc('transactions', {
+            tipo: 'receita',
+            classificacao: 'Passiva',
+            descricao: `[Demo] Rendimento — ${bank.instituicao}`,
+            valor: delta,
+            data: new Date().toISOString().split('T')[0],
+            categoria: 'Rendimentos Renda Fixa',
+            conta: bank.instituicao,
+            metodo: 'Crédito em Conta',
+            recorrencia: 'Única',
+            status: 'Confirmado',
+            source: 'Demo Sync'
+        });
+        appendApiLog(`[DEMO] Saldo atualizado: ${formatMoney(bank.saldo)} (+${formatMoney(delta)} exemplo simulado)`, 'ok');
+        invalidateAndRefreshCurrent();
+        showToast(`[Modo Demo] ${bank.instituicao} sincronizado (+${formatMoney(delta)})!`, 'success');
+        return;
+    }
 
-    appendApiLog(`GET /accounts/${bank.id}/balances -> 200 OK | Novo saldo: ${formatMoney(bank.saldo)} (+${formatMoney(delta)} conciliado)`, 'ok');
+    // Em conta real (Firebase): nunca inventa valores falsos aleatórios
+    await upsertDoc('banks', bank);
+    appendApiLog(`[CONTA REAL] ${bank.instituicao} verificada (saldo mantido: ${formatMoney(bank.saldo)}). Para importar lançamentos reais, use o Importador CSV/OFX ou configure um Proxy Open Finance.`, 'ok');
     invalidateAndRefreshCurrent();
-    showToast(`${bank.instituicao} sincronizado via API (+${formatMoney(delta)})!`, 'success');
+    showToast(`${bank.instituicao} atualizada! Para trazer lançamentos reais, importe o CSV/OFX.`, 'info');
 }
 
 async function syncAllBanks() {
@@ -1803,18 +1914,24 @@ async function syncAllBanks() {
         showToast('Conecte pelo menos uma instituição bancária primeiro.', 'warning');
         return;
     }
-    appendApiLog(`Sincronizando ${banks.length} instituições conectadas via Gateway Open Finance...`, 'info');
+    appendApiLog(`Verificando ${banks.length} instituições cadastradas...`, 'info');
     for (const b of banks) {
         b.lastSync = new Date().toISOString();
         b.status = 'Conectada';
         await upsertDoc('banks', b);
-        appendApiLog(`200 OK [${b.instituicao}] — Saldo verificado: ${formatMoney(b.saldo)}`, 'ok');
+        appendApiLog(`OK [${b.instituicao}] — Saldo registrado: ${formatMoney(b.saldo)}`, 'ok');
     }
     invalidateAndRefreshCurrent();
-    showToast(`${banks.length} contas bancárias sincronizadas com sucesso!`, 'success');
+    showToast(`${banks.length} contas bancárias verificadas!`, 'success');
 }
 
-/* ---------- OFX / CSV STATEMENT PARSER ---------- */
+/* ---------- OFX / CSV STATEMENT PARSER (REVISADO PARA BANCOS BR) ---------- */
+const STATEMENT_CATEGORIES = [
+    'Salário', 'Pró-labore / PJ', 'Freelance / Consultoria', 'Dividendos / JCP',
+    'Aluguéis / FIIs', 'Rendimentos Renda Fixa', 'Moradia', 'Alimentação',
+    'Transporte', 'Lazer', 'Saúde', 'Educação', 'Utilidades', 'Cartão', 'Impostos', 'Outros'
+];
+
 let dropzoneBound = false;
 function initStatementDropzone() {
     if (dropzoneBound) return;
@@ -1840,63 +1957,183 @@ function initStatementDropzone() {
 }
 
 function readStatementFile(file) {
-    const reader = new FileReader();
-    reader.onload = ev => {
-        const text = ev.target.result || '';
-        const rows = parseStatementText(text);
-        displayParsedStatement(rows, file.name);
+    const readerUtf8 = new FileReader();
+    readerUtf8.onload = ev => {
+        const textUtf8 = ev.target.result || '';
+        // Se detectar acentos corrompidos (arquivos ISO-8859-1 de Itaú/Bradesco/Inter/BB), relê em ISO-8859-1
+        if (textUtf8.includes('\uFFFD')) {
+            const readerLatin = new FileReader();
+            readerLatin.onload = ev2 => processStatementFileContent(ev2.target.result || '', file.name);
+            readerLatin.readAsText(file, 'ISO-8859-1');
+        } else {
+            processStatementFileContent(textUtf8, file.name);
+        }
     };
-    reader.readAsText(file, 'UTF-8');
+    readerUtf8.readAsText(file, 'UTF-8');
+}
+
+function processStatementFileContent(text, filename) {
+    const result = parseStatementText(text);
+    const invertChk = document.getElementById('statementInvertSign');
+    if (invertChk) invertChk.checked = !!result.detectedCardBill;
+    displayParsedStatement(result.rows, filename, result.detectedFormat);
+}
+
+function downloadTemplateCSV() {
+    const today = new Date();
+    const fmt = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+    const rows = [
+        ['Data', 'Descricao', 'Valor'],
+        [fmt(new Date(today.getFullYear(), today.getMonth(), 5)), 'Salario Mensal', '5500,00'],
+        [fmt(new Date(today.getFullYear(), today.getMonth(), 6)), 'Aluguel Apartamento', '-1800,00'],
+        [fmt(new Date(today.getFullYear(), today.getMonth(), 10)), 'Supermercado', '-485,90'],
+        [fmt(new Date(today.getFullYear(), today.getMonth(), 15)), 'Dividendos FII MXRF11', '142,50'],
+        [fmt(new Date(today.getFullYear(), today.getMonth(), 18)), 'Uber e Transporte', '-74,30']
+    ];
+    downloadCSV('modelo_extrato_aureon.csv', rows);
+    showToast('Planilha modelo CSV baixada! Abra no Excel ou importe direto para testar.', 'success');
 }
 
 function loadSampleStatement() {
     const todayIso = new Date().toISOString().split('T')[0];
     const sampleCsv = [
         'Data;Descricao;Valor',
-        `${todayIso};PIX Recebido Consultoria SaaS;3200.00`,
-        `${todayIso};Dividendos FII XPML11;185.50`,
-        `${todayIso};Supermercado Carrefour;-412.80`,
-        `${todayIso};Uber Viagem Corporativa;-64.90`,
-        `${todayIso};AWS Cloud Services;-249.00`
+        `${todayIso};PIX Recebido Consultoria SaaS;3200,00`,
+        `${todayIso};Dividendos FII XPML11;185,50`,
+        `${todayIso};Supermercado Carrefour;-412,80`,
+        `${todayIso};Uber Viagem;-64,90`,
+        `${todayIso};Energia Eletrica Enel;-249,00`
     ].join('\n');
-    const rows = parseStatementText(sampleCsv);
-    displayParsedStatement(rows, 'extrato_exemplo_openfinance.csv');
+    processStatementFileContent(sampleCsv, 'extrato_exemplo_aureon.csv');
+}
+
+function normalizeStr(s) {
+    return String(s || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
 }
 
 function autoCategorize(desc, tipo) {
-    const d = (desc || '').toLowerCase();
+    const d = normalizeStr(desc);
     if (tipo === 'receita') {
-        if (d.includes('dividendo') || d.includes('fii') || d.includes('jcp')) return { cat: 'Dividendos / JCP', cls: 'Passiva' };
-        if (d.includes('rendimento') || d.includes('cdb') || d.includes('selic')) return { cat: 'Rendimentos Renda Fixa', cls: 'Passiva' };
+        if (d.includes('dividendo') || d.includes('fii') || d.includes('jcp') || d.includes('provento')) return { cat: 'Dividendos / JCP', cls: 'Passiva' };
+        if (d.includes('rendimento') || d.includes('cdb') || d.includes('selic') || d.includes('juros') || d.includes('cashback') || d.includes('tesouro')) return { cat: 'Rendimentos Renda Fixa', cls: 'Passiva' };
         if (d.includes('alug')) return { cat: 'Aluguéis / FIIs', cls: 'Passiva' };
-        if (d.includes('consultoria') || d.includes('pj') || d.includes('saas')) return { cat: 'Pró-labore / PJ', cls: 'Ativa' };
+        if (d.includes('consultoria') || d.includes('pj') || d.includes('saas') || d.includes('pro-labore') || d.includes('prolabore')) return { cat: 'Pró-labore / PJ', cls: 'Ativa' };
+        if (d.includes('freela') || d.includes('servico') || d.includes('pix recebido')) return { cat: 'Freelance / Consultoria', cls: 'Ativa' };
         return { cat: 'Salário', cls: 'Ativa' };
     }
-    if (d.includes('uber') || d.includes('99') || d.includes('posto') || d.includes('shell')) return { cat: 'Transporte' };
-    if (d.includes('mercado') || d.includes('ifood') || d.includes('restaurante') || d.includes('carrefour')) return { cat: 'Alimentação' };
-    if (d.includes('aluguel') || d.includes('condom')) return { cat: 'Moradia' };
-    if (d.includes('luz') || d.includes('enel') || d.includes('internet') || d.includes('aws')) return { cat: 'Utilidades' };
-    if (d.includes('darf') || d.includes('das') || d.includes('imposto')) return { cat: 'Impostos' };
-    if (d.includes('farmacia') || d.includes('saude')) return { cat: 'Saúde' };
+    if (d.includes('uber') || d.includes('99') || d.includes('posto') || d.includes('shell') || d.includes('ipiranga') || d.includes('gasolina') || d.includes('combustivel') || d.includes('estacionamento') || d.includes('pedagio') || d.includes('metro') || d.includes('onibus')) return { cat: 'Transporte' };
+    if (d.includes('mercado') || d.includes('ifood') || d.includes('rappi') || d.includes('restaurante') || d.includes('carrefour') || d.includes('assai') || d.includes('atacadao') || d.includes('padaria') || d.includes('acougue') || d.includes('hortifruti') || d.includes('lanche') || d.includes('cafe') || d.includes('pao de acucar')) return { cat: 'Alimentação' };
+    if (d.includes('aluguel') || d.includes('condom') || d.includes('iptu') || d.includes('imobiliaria') || d.includes('moradia')) return { cat: 'Moradia' };
+    if (d.includes('luz') || d.includes('energia') || d.includes('enel') || d.includes('cpfl') || d.includes('agua') || d.includes('sabesp') || d.includes('gas') || d.includes('internet') || d.includes('vivo') || d.includes('claro') || d.includes('tim') || d.includes('aws')) return { cat: 'Utilidades' };
+    if (d.includes('darf') || d.includes('das ') || d.includes('imposto') || d.includes('receita federal') || d.includes('ipva') || d.includes('tributo') || d.includes('iof')) return { cat: 'Impostos' };
+    if (d.includes('farmacia') || d.includes('drogaria') || d.includes('droga') || d.includes('saude') || d.includes('medico') || d.includes('hospital') || d.includes('unimed') || d.includes('exame') || d.includes('dentista') || d.includes('academia')) return { cat: 'Saúde' };
+    if (d.includes('escola') || d.includes('faculdade') || d.includes('curso') || d.includes('udemy') || d.includes('alura') || d.includes('livro')) return { cat: 'Educação' };
+    if (d.includes('netflix') || d.includes('spotify') || d.includes('cinema') || d.includes('ingresso') || d.includes('bar ') || d.includes('viagem') || d.includes('hotel') || d.includes('airbnb') || d.includes('steam') || d.includes('prime')) return { cat: 'Lazer' };
+    if (d.includes('fatura') || d.includes('cartao')) return { cat: 'Cartão' };
     return { cat: 'Outros' };
 }
 
-function parseStatementText(text) {
+function splitCsvLine(line, sep) {
+    const out = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+                cur += '"';
+                i++;
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (ch === sep && !inQuotes) {
+            out.push(cur.trim());
+            cur = '';
+        } else {
+            cur += ch;
+        }
+    }
+    out.push(cur.trim());
+    return out;
+}
+
+function parseFlexibleDate(raw) {
+    const s = String(raw || '').trim().split(' ')[0];
+    if (!s) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    if (/^\d{4}\/\d{2}\/\d{2}$/.test(s)) return s.replace(/\//g, '-');
+    let m = s.match(/^(\d{2})[\/.-](\d{2})[\/.-](\d{4})$/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+    m = s.match(/^(\d{2})[\/.-](\d{2})[\/.-](\d{2})$/);
+    if (m) return `20${m[3]}-${m[2]}-${m[1]}`;
+    if (/^\d{8}$/.test(s)) return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+    return null;
+}
+
+function parseFlexibleAmount(raw) {
+    let s = String(raw || '').trim();
+    if (!s) return NaN;
+    let neg = false;
+    if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+    if (/[dD]$/.test(s) && /\d/.test(s)) { neg = true; s = s.slice(0, -1); }
+    if (/[cC]$/.test(s) && /\d/.test(s)) { s = s.slice(0, -1); }
+    if (s.endsWith('-')) { neg = true; s = s.slice(0, -1); }
+    s = s.replace(/[R$\s\u00A0]/g, '');
+    if (s.startsWith('-')) { neg = true; s = s.slice(1); }
+    else if (s.startsWith('+')) { s = s.slice(1); }
+
+    const lastComma = s.lastIndexOf(',');
+    const lastDot = s.lastIndexOf('.');
+    if (lastComma > -1 && lastDot > -1) {
+        if (lastComma > lastDot) {
+            s = s.replace(/\./g, '').replace(',', '.'); // BR: 1.234,56
+        } else {
+            s = s.replace(/,/g, ''); // US: 1,234.56
+        }
+    } else if (lastComma > -1) {
+        const decLen = s.length - lastComma - 1;
+        s = decLen === 3 ? s.replace(/,/g, '') : s.replace(',', '.');
+    }
+    const val = parseFloat(s);
+    if (isNaN(val)) return NaN;
+    return neg ? -Math.abs(val) : val;
+}
+
+function decodeXmlEntities(str) {
+    return String(str || '')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'");
+}
+
+function parseStatementText(rawText) {
+    const text = String(rawText || '').replace(/^\uFEFF/, '');
     const rows = [];
-    // Check OFX
-    if (text.includes('<STMTTRN>')) {
-        const blocks = text.split('<STMTTRN>').slice(1);
+
+    // 1. Formato OFX / QFX (padrão bancário universal)
+    if (/<STMTTRN>/i.test(text)) {
+        const blocks = text.split(/<STMTTRN>/i).slice(1);
         blocks.forEach(blk => {
-            const amtMatch = blk.match(/<TRNAMT>([^\r\n<]+)/i);
-            const dtMatch = blk.match(/<DTPOSTED>(\d{8})/i);
-            const memoMatch = blk.match(/<MEMO>([^\r\n<]+)/i) || blk.match(/<NAME>([^\r\n<]+)/i);
+            const amtMatch = blk.match(/<TRNAMT>\s*([^\r\n<]+)/i);
+            const dtMatch = blk.match(/<DTPOSTED>\s*(\d{8})/i);
+            const typeMatch = blk.match(/<TRNTYPE>\s*([^\r\n<]+)/i);
+            const memoMatch = blk.match(/<MEMO>\s*([^\r\n<]+)/i) || blk.match(/<NAME>\s*([^\r\n<]+)/i);
             if (!amtMatch) return;
-            const rawAmt = parseFloat(amtMatch[1].replace(',', '.'));
+            let rawAmt = parseFlexibleAmount(amtMatch[1]);
             if (isNaN(rawAmt) || rawAmt === 0) return;
+            const trnType = (typeMatch ? typeMatch[1] : '').trim().toUpperCase();
+            if (rawAmt > 0 && (trnType === 'DEBIT' || trnType === 'PAYMENT' || trnType === 'FEE')) {
+                rawAmt = -rawAmt;
+            }
             const tipo = rawAmt >= 0 ? 'receita' : 'despesa';
-            const dtRaw = dtMatch ? dtMatch[1] : '';
-            const isoDate = dtRaw.length === 8 ? `${dtRaw.slice(0, 4)}-${dtRaw.slice(4, 6)}-${dtRaw.slice(6, 8)}` : new Date().toISOString().split('T')[0];
-            const desc = (memoMatch ? memoMatch[1] : 'Lançamento OFX').trim();
+            const isoDate = (dtMatch && parseFlexibleDate(dtMatch[1])) || new Date().toISOString().split('T')[0];
+            const desc = decodeXmlEntities((memoMatch ? memoMatch[1] : 'Lançamento OFX').trim());
             const catInfo = autoCategorize(desc, tipo);
             rows.push({
                 data: isoDate,
@@ -1907,79 +2144,234 @@ function parseStatementText(text) {
                 classificacao: catInfo.cls || 'Ativa'
             });
         });
-        return rows;
+        return { rows, detectedFormat: 'OFX Bancário', detectedCardBill: false };
     }
 
-    // CSV Parser
-    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    lines.forEach((line, idx) => {
-        const sep = line.includes(';') ? ';' : ',';
-        const cols = line.split(sep).map(c => c.replace(/^"|"$/g, '').trim());
-        if (cols.length < 3) return;
-        if (idx === 0 && (cols[0].toLowerCase().includes('data') || cols[1].toLowerCase().includes('desc'))) return;
+    // 2. Formato CSV (Nubank Conta, Nubank Fatura, Inter, Itaú, Bradesco, Santander, BB, Planilhas)
+    const rawLines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (!rawLines.length) return { rows: [], detectedFormat: 'CSV', detectedCardBill: false };
 
-        let dateStr = cols[0];
-        if (/^\d{2}\/\d{2}\/\d{4}$/.test(dateStr)) {
-            const [dd, mm, yyyy] = dateStr.split('/');
-            dateStr = `${yyyy}-${mm}-${dd}`;
+    // Detecta separador predominante entre as linhas com dados
+    const sampleForSep = rawLines.slice(0, 15).join('\n');
+    const semiCount = (sampleForSep.match(/;/g) || []).length;
+    const commaCount = (sampleForSep.match(/,/g) || []).length;
+    const tabCount = (sampleForSep.match(/\t/g) || []).length;
+    const sep = tabCount > semiCount && tabCount > commaCount ? '\t' : (semiCount >= commaCount ? ';' : ',');
+
+    // Procura linha de cabeçalho (pula metadados iniciais como no Banco Inter)
+    let headerIdx = -1;
+    let colDate = -1, colDesc = -1, colHist = -1, colVal = -1, colCredit = -1, colDebit = -1, colType = -1;
+    let detectedFormat = 'CSV Padrão';
+    let detectedCardBill = false;
+
+    for (let i = 0; i < Math.min(rawLines.length, 15); i++) {
+        const cols = splitCsvLine(rawLines[i], sep).map(normalizeStr);
+        if (cols.length < 3) continue;
+        const hasDateCol = cols.findIndex(c => c === 'data' || c === 'date' || c.startsWith('data ') || c.includes('dt'));
+        const hasValCol = cols.findIndex(c => c.includes('valor') || c === 'amount' || c === 'value' || c === 'quantia' || c === 'vlr');
+        const hasCreditCol = cols.findIndex(c => c.includes('credito') || c.includes('entrada'));
+        const hasDebitCol = cols.findIndex(c => c.includes('debito') || c.includes('saida'));
+
+        if (hasDateCol !== -1 && (hasValCol !== -1 || hasCreditCol !== -1 || hasDebitCol !== -1)) {
+            headerIdx = i;
+            colDate = hasDateCol;
+            colVal = hasValCol;
+            colCredit = hasCreditCol;
+            colDebit = hasDebitCol;
+            colDesc = cols.findIndex(c => c.includes('descri') || c === 'title' || c === 'titulo' || c.includes('estabelecimento') || c.includes('memo') || c === 'lancamento');
+            colHist = cols.findIndex((c, idx) => idx !== colDesc && (c.includes('historic') || c === 'categoria' || c === 'category'));
+            colType = cols.findIndex(c => c === 'tipo' || c === 'type' || c === 'd/c' || c === 'natureza');
+
+            // Detecta layouts específicos populares no Brasil
+            if (cols.includes('date') && cols.includes('title') && cols.includes('amount')) {
+                detectedFormat = 'Fatura Nubank CSV';
+                detectedCardBill = true;
+            } else if (cols.includes('data') && cols.includes('valor') && cols.includes('identificador')) {
+                detectedFormat = 'Nubank Conta CSV';
+            } else if (colHist !== -1 && colDesc !== -1) {
+                detectedFormat = 'Banco Inter / Extrato Completo CSV';
+            }
+            break;
         }
-        const desc = cols[1] || 'Lançamento CSV';
-        let numStr = cols[2].replace(/[R$\s]/g, '');
-        if (numStr.includes(',') && numStr.includes('.')) {
-            numStr = numStr.replace(/\./g, '').replace(',', '.');
-        } else if (numStr.includes(',')) {
-            numStr = numStr.replace(',', '.');
+    }
+
+    const startIdx = headerIdx >= 0 ? headerIdx + 1 : 0;
+
+    for (let i = startIdx; i < rawLines.length; i++) {
+        const cols = splitCsvLine(rawLines[i], sep);
+        if (cols.length < 3) continue;
+
+        let isoDate = null;
+        let desc = '';
+        let rawAmt = NaN;
+
+        if (headerIdx >= 0) {
+            isoDate = parseFlexibleDate(cols[colDate]);
+            if (!isoDate) continue;
+
+            if (colVal !== -1) {
+                rawAmt = parseFlexibleAmount(cols[colVal]);
+            } else {
+                const cr = colCredit !== -1 ? parseFlexibleAmount(cols[colCredit]) : NaN;
+                const db = colDebit !== -1 ? parseFlexibleAmount(cols[colDebit]) : NaN;
+                if (!isNaN(cr) && cr !== 0) rawAmt = Math.abs(cr);
+                else if (!isNaN(db) && db !== 0) rawAmt = -Math.abs(db);
+            }
+
+            if (colType !== -1 && !isNaN(rawAmt)) {
+                const tp = normalizeStr(cols[colType]);
+                if (tp === 'd' || tp.includes('deb') || tp.includes('desp') || tp.includes('said')) rawAmt = -Math.abs(rawAmt);
+                if (tp === 'c' || tp.includes('cred') || tp.includes('rec') || tp.includes('entr')) rawAmt = Math.abs(rawAmt);
+            }
+
+            const p1 = colHist !== -1 ? (cols[colHist] || '').trim() : '';
+            const p2 = colDesc !== -1 ? (cols[colDesc] || '').trim() : '';
+            desc = (p1 && p2 && p1.toLowerCase() !== p2.toLowerCase()) ? `${p1} — ${p2}` : (p2 || p1 || 'Lançamento CSV');
+        } else {
+            // Heurística sem cabeçalho: encontra automaticamente qual coluna é Data e qual é Valor
+            let dIdx = cols.findIndex(c => !!parseFlexibleDate(c));
+            if (dIdx === -1) continue;
+            isoDate = parseFlexibleDate(cols[dIdx]);
+            let vIdx = -1;
+            for (let c = cols.length - 1; c >= 0; c--) {
+                if (c === dIdx) continue;
+                const parsed = parseFlexibleAmount(cols[c]);
+                if (!isNaN(parsed) && /[\d]/.test(cols[c]) && !/^[a-f0-9-]{20,}$/i.test(cols[c])) {
+                    vIdx = c;
+                    rawAmt = parsed;
+                    break;
+                }
+            }
+            if (vIdx === -1) continue;
+            const descCol = cols.find((c, idx) => idx !== dIdx && idx !== vIdx && c.length > 1);
+            desc = descCol || 'Lançamento CSV';
         }
-        const rawAmt = parseFloat(numStr);
-        if (isNaN(rawAmt) || rawAmt === 0) return;
-        const tipo = rawAmt >= 0 ? 'receita' : 'despesa';
+
+        if (isNaN(rawAmt) || rawAmt === 0) continue;
+        let tipo = rawAmt >= 0 ? 'receita' : 'despesa';
+        if (detectedCardBill) {
+            // Na fatura de cartão (ex.: Nubank), compras vêm positivas e estornos/pagamentos vêm negativos
+            tipo = rawAmt >= 0 ? 'despesa' : 'receita';
+        }
         const catInfo = autoCategorize(desc, tipo);
         rows.push({
-            data: /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : new Date().toISOString().split('T')[0],
+            data: isoDate,
             descricao: desc,
             valor: Math.abs(rawAmt),
             tipo,
             categoria: catInfo.cat,
             classificacao: catInfo.cls || 'Ativa'
         });
-    });
-    return rows;
+    }
+
+    return { rows, detectedFormat, detectedCardBill };
 }
 
-function displayParsedStatement(rows, filename) {
+function toggleStatementInvertSign() {
+    if (!parsedStatementRows.length) return;
+    parsedStatementRows = parsedStatementRows.map(r => {
+        const nextType = r.tipo === 'receita' ? 'despesa' : 'receita';
+        const catInfo = autoCategorize(r.descricao, nextType);
+        return { ...r, tipo: nextType, categoria: catInfo.cat, classificacao: catInfo.cls || 'Ativa' };
+    });
+    renderStatementPreviewRows();
+}
+
+function updateStatementRowCategory(idx, newCat) {
+    if (parsedStatementRows[idx]) parsedStatementRows[idx].categoria = newCat;
+}
+
+function toggleStatementRowType(idx) {
+    const r = parsedStatementRows[idx];
+    if (!r) return;
+    r.tipo = r.tipo === 'receita' ? 'despesa' : 'receita';
+    const catInfo = autoCategorize(r.descricao, r.tipo);
+    r.categoria = catInfo.cat;
+    r.classificacao = catInfo.cls || 'Ativa';
+    renderStatementPreviewRows();
+}
+
+function removeStatementPreviewRow(idx) {
+    parsedStatementRows.splice(idx, 1);
+    renderStatementPreviewRows();
+    if (!parsedStatementRows.length) {
+        const wrap = document.getElementById('statementPreviewWrap');
+        if (wrap) wrap.style.display = 'none';
+    }
+}
+
+function renderStatementPreviewRows() {
+    const tbody = document.getElementById('statementPreviewBody');
+    const countEl = document.getElementById('statementPreviewCount');
+    if (countEl) countEl.textContent = parsedStatementRows.length;
+    if (!tbody) return;
+
+    tbody.innerHTML = parsedStatementRows.map((r, idx) => {
+        const catOptions = STATEMENT_CATEGORIES.map(c => `<option value="${esc(c)}" ${c === r.categoria ? 'selected' : ''}>${esc(c)}</option>`).join('');
+        return `
+            <tr>
+                <td>${formatDate(r.data)}</td>
+                <td title="${esc(r.descricao)}" style="max-width:200px; overflow:hidden; text-overflow:ellipsis;">${esc(r.descricao)}</td>
+                <td>
+                    <select class="form-control" style="padding:4px 8px; font-size:12px; min-width:125px;" onchange="updateStatementRowCategory(${idx}, this.value)">
+                        ${catOptions}
+                    </select>
+                </td>
+                <td>
+                    <button type="button" class="status-badge ${r.tipo === 'receita' ? 'status-success' : 'status-error'}" style="border:none; cursor:pointer;" onclick="toggleStatementRowType(${idx})" title="Clique para alternar Receita / Despesa">
+                        ${r.tipo === 'receita' ? 'Receita' : 'Despesa'} ⇄
+                    </button>
+                </td>
+                <td style="font-weight:700; color:${r.tipo === 'receita' ? 'var(--success)' : 'var(--error)'};">${formatMoney(r.valor)}</td>
+                <td>
+                    <button type="button" class="action-btn danger" onclick="removeStatementPreviewRow(${idx})" title="Remover da importação"><i class="fa-solid fa-xmark"></i></button>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+function displayParsedStatement(rows, filename, detectedFormat = '') {
     parsedStatementRows = rows;
     const statusLbl = document.getElementById('statementStatusLabel');
     const wrap = document.getElementById('statementPreviewWrap');
-    const tbody = document.getElementById('statementPreviewBody');
-    const countEl = document.getElementById('statementPreviewCount');
 
     if (!rows.length) {
         if (statusLbl) statusLbl.textContent = `Nenhuma transação reconhecida em "${filename}".`;
         if (wrap) wrap.style.display = 'none';
-        showToast('Arquivo não contém transações válidas no formato OFX/CSV.', 'warning');
+        showToast('Não encontramos lançamentos válidos. Confira o formato na aba Tutorial: API & CSV.', 'warning');
         return;
     }
 
-    if (statusLbl) statusLbl.textContent = `${filename} — ${rows.length} lançamentos prontos`;
-    if (countEl) countEl.textContent = rows.length;
+    const fmtBadge = detectedFormat ? ` (${detectedFormat})` : '';
+    if (statusLbl) statusLbl.textContent = `${filename}${fmtBadge} — ${rows.length} lançamentos prontos`;
     if (wrap) wrap.style.display = 'block';
-    if (tbody) {
-        tbody.innerHTML = rows.map(r => `
-            <tr>
-                <td>${formatDate(r.data)}</td>
-                <td>${esc(r.descricao)}</td>
-                <td><span class="tag">${esc(r.categoria)}</span></td>
-                <td><span class="status-badge ${r.tipo === 'receita' ? 'status-success' : 'status-error'}">${r.tipo === 'receita' ? 'Receita' : 'Despesa'}</span></td>
-                <td style="font-weight:700; color:${r.tipo === 'receita' ? 'var(--success)' : 'var(--error)'};">${formatMoney(r.valor)}</td>
-            </tr>
-        `).join('');
-    }
+    renderStatementPreviewRows();
+    showToast(`${rows.length} lançamentos detectados${fmtBadge}! Revise e clique em Importar.`, 'success');
 }
 
 async function importParsedStatement() {
     if (!parsedStatementRows.length) return;
     const bankName = document.getElementById('statementBankSelect')?.value || 'Extrato Importado';
+    const skipDuplicates = document.getElementById('statementSkipDuplicates')?.checked ?? true;
+    const updateBalance = document.getElementById('statementUpdateBalance')?.checked ?? false;
+
+    const existingTxs = skipDuplicates ? await fetchCollection('transactions') : [];
+    const existingKeys = new Set(existingTxs.map(t =>
+        `${t.data}|${normalizeStr(t.descricao)}|${Number(parseFloat(t.valor) || 0).toFixed(2)}|${t.tipo}`
+    ));
+
+    let importedCount = 0;
+    let skippedCount = 0;
+    let netDelta = 0;
+
     for (const r of parsedStatementRows) {
+        const key = `${r.data}|${normalizeStr(r.descricao)}|${Number(r.valor).toFixed(2)}|${r.tipo}`;
+        if (skipDuplicates && existingKeys.has(key)) {
+            skippedCount++;
+            continue;
+        }
+        existingKeys.add(key);
         await upsertDoc('transactions', {
             tipo: r.tipo,
             classificacao: r.classificacao,
@@ -1993,14 +2385,29 @@ async function importParsedStatement() {
             status: 'Confirmado',
             source: 'Importação OFX/CSV'
         });
+        importedCount++;
+        netDelta += r.tipo === 'receita' ? r.valor : -r.valor;
     }
-    const count = parsedStatementRows.length;
+
+    if (updateBalance && importedCount > 0) {
+        const banks = await loadBanks();
+        const targetBank = banks.find(b => b.instituicao === bankName);
+        if (targetBank) {
+            targetBank.saldo = parseFloat(((parseFloat(targetBank.saldo) || 0) + netDelta).toFixed(2));
+            targetBank.lastSync = new Date().toISOString();
+            await upsertDoc('banks', targetBank);
+        }
+    }
+
     parsedStatementRows = [];
     document.getElementById('statementPreviewWrap').style.display = 'none';
-    document.getElementById('statementStatusLabel').textContent = `${count} transações importadas com sucesso!`;
-    appendApiLog(`Conciliação concluída: ${count} lançamentos importados para [${bankName}].`, 'ok');
+    const summaryText = skippedCount > 0
+        ? `${importedCount} importadas (${skippedCount} duplicadas ignoradas).`
+        : `${importedCount} transações importadas com sucesso!`;
+    document.getElementById('statementStatusLabel').textContent = summaryText;
+    appendApiLog(`Conciliação concluída [${bankName}]: ${summaryText}`, 'ok');
     invalidateAndRefreshCurrent();
-    showToast(`${count} transações importadas e categorizadas automaticamente!`, 'success');
+    showToast(summaryText, importedCount > 0 ? 'success' : 'info');
 }
 
 /* ---------- RENDER: RECEITAS ---------- */
