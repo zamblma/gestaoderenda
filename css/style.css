@@ -2009,6 +2009,451 @@ tbody tr:hover { background: rgba(56, 189, 248, 0.05); }
 .benchmark-pill span { font-size: 12px; color: var(--text-sec); font-weight: 600; }
 .benchmark-pill strong { font-size: 14px; font-family: var(--font-mono); color: var(--accent); }
 
+/* ============================================================
+   EXPERIENCE MODES: ESSENCIAL (INICIANTE) vs AVANÇADO (PRO)
+   ============================================================ */
+body[data-experience="simple"] .advanced-only {
+    display: none !important;
+}
+
+body[data-experience="advanced"] .simple-only {
+    display: none !important;
+}
+
+/* Sidebar Mode Switcher */
+.mode-switcher-wrap {
+    padding: 12px 14px 4px;
+}
+
+.mode-switcher {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-radius: 11px;
+    padding: 3px;
+}
+
+.mode-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-sec);
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 7px 6px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: all 0.2s var(--ease-out);
+}
+
+.mode-btn:hover {
+    color: var(--text-main);
+}
+
+.mode-btn.active {
+    background: linear-gradient(135deg, var(--accent), var(--indigo));
+    color: #fff;
+    box-shadow: 0 4px 12px -4px var(--accent-glow);
+}
+
+.mode-upgrade-card {
+    margin: 8px 12px 0;
+    padding: 11px 13px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.14), rgba(56, 189, 248, 0.10));
+    border: 1px dashed rgba(99, 102, 241, 0.38);
+    font-size: 11.5px;
+    color: var(--text-sec);
+    cursor: pointer;
+    transition: all 0.2s var(--ease-out);
+}
+
+.mode-upgrade-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-1px);
+    color: var(--text-main);
+}
+
+.mode-upgrade-card strong {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--accent);
+    font-size: 12px;
+    margin-bottom: 3px;
+}
+
+/* Quick Actions Row (Dashboard Iniciante / Todos) */
+.quick-actions-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 22px;
+}
+
+.quick-action-btn {
+    background: var(--bg-card);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    padding: 16px 18px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--text-main);
+    transition: all 0.24s var(--ease-out);
+    box-shadow: var(--shadow-sm);
+}
+
+.quick-action-btn:hover {
+    transform: translateY(-3px);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-md);
+}
+
+.quick-action-btn:active {
+    transform: scale(0.98);
+}
+
+.quick-action-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    flex-shrink: 0;
+}
+
+.quick-action-btn.income .quick-action-icon { background: var(--success-soft); color: var(--success); }
+.quick-action-btn.expense .quick-action-icon { background: var(--error-soft); color: var(--error); }
+.quick-action-btn.goal .quick-action-icon { background: var(--info-soft); color: var(--accent); }
+.quick-action-btn.income:hover { border-color: rgba(16, 185, 129, 0.45); }
+.quick-action-btn.expense:hover { border-color: rgba(244, 63, 94, 0.45); }
+.quick-action-btn.goal:hover { border-color: rgba(56, 189, 248, 0.45); }
+
+.quick-action-text strong {
+    display: block;
+    font-size: 14.5px;
+    font-weight: 700;
+    margin-bottom: 2px;
+}
+
+.quick-action-text span {
+    font-size: 12px;
+    color: var(--text-sec);
+}
+
+/* Beginner Getting Started Checklist */
+.getting-started-card {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.10), rgba(56, 189, 248, 0.08));
+    border: 1px solid rgba(16, 185, 129, 0.26);
+    margin-bottom: 22px;
+}
+
+.checklist-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 14px;
+}
+
+.checklist-item {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 13px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    justify-content: space-between;
+    cursor: pointer;
+    transition: all 0.2s var(--ease-out);
+}
+
+.checklist-item:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+}
+
+.checklist-item.done {
+    border-color: rgba(16, 185, 129, 0.35);
+    background: rgba(16, 185, 129, 0.06);
+}
+
+.checklist-item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.checklist-check {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid var(--border-strong);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    color: transparent;
+    flex-shrink: 0;
+}
+
+.checklist-item.done .checklist-check {
+    background: var(--success);
+    border-color: var(--success);
+    color: #fff;
+}
+
+.checklist-item strong {
+    font-size: 13px;
+    color: var(--text-main);
+    display: block;
+}
+
+.checklist-item span {
+    font-size: 11.5px;
+    color: var(--text-sec);
+    line-height: 1.4;
+}
+
+/* Simple Month Summary + 50/30/20 Rule */
+.rule503020-card {
+    margin-bottom: 22px;
+}
+
+.rule503020-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 14px;
+}
+
+.rule-bucket {
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-radius: 13px;
+    padding: 14px 16px;
+}
+
+.rule-bucket-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-bottom: 6px;
+}
+
+.rule-bucket-val {
+    font-size: 18px;
+    font-weight: 800;
+    margin-bottom: 8px;
+}
+
+.rule-bucket-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-sec);
+    margin-top: 7px;
+}
+
+.rule-tip-box {
+    margin-top: 14px;
+    padding: 11px 14px;
+    border-radius: 11px;
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    font-size: 12.8px;
+    color: var(--text-main);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+/* Didactic Financial Term Tooltips (?) */
+.help-tip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: rgba(148, 163, 184, 0.16);
+    color: var(--text-sec);
+    font-size: 10px;
+    font-weight: 700;
+    cursor: help;
+    vertical-align: middle;
+    margin-left: 4px;
+    transition: background 0.15s, color 0.15s;
+}
+
+.help-tip:hover,
+.help-tip:focus {
+    background: var(--accent);
+    color: #050811;
+    outline: none;
+}
+
+.help-tip::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%) translateY(4px);
+    width: 230px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: var(--bg-card-solid);
+    border: 1px solid var(--border-strong);
+    color: var(--text-main);
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1.45;
+    text-transform: none;
+    letter-spacing: 0;
+    white-space: normal;
+    box-shadow: var(--shadow-lg);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 500;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.help-tip:hover::after,
+.help-tip:focus::after {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+/* Quick Preset Chips inside Transaction Modal */
+.preset-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 12px;
+}
+
+.preset-chip {
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    color: var(--text-sec);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.16s;
+}
+
+.preset-chip:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--info-soft);
+}
+
+.more-options-toggle {
+    width: 100%;
+    background: transparent;
+    border: 1px dashed var(--border-strong);
+    color: var(--text-sec);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    margin: 4px 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    transition: all 0.16s;
+}
+
+.more-options-toggle:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+/* Welcome Onboarding Modal */
+.onboarding-choices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin: 18px 0 10px;
+}
+
+.onboarding-choice-card {
+    background: var(--bg-input);
+    border: 1.5px solid var(--border-color);
+    border-radius: 15px;
+    padding: 18px 16px;
+    text-align: left;
+    cursor: pointer;
+    color: var(--text-main);
+    transition: all 0.24s var(--ease-out);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.onboarding-choice-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-md);
+}
+
+.onboarding-choice-card.recommended {
+    border-color: rgba(16, 185, 129, 0.45);
+    background: linear-gradient(155deg, rgba(16, 185, 129, 0.10), var(--bg-input));
+}
+
+.onboarding-choice-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+}
+
+.onboarding-choice-card strong {
+    font-size: 15px;
+    display: block;
+}
+
+.onboarding-choice-card p {
+    font-size: 12.2px;
+    color: var(--text-sec);
+    line-height: 1.45;
+    margin: 0;
+}
+
+.onboarding-tag {
+    display: inline-flex;
+    align-self: flex-start;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--success-soft);
+    color: var(--success);
+}
+
 /* Reduced Motion Accessibility */
 @media (prefers-reduced-motion: reduce) {
     .aurora-orb, .ticker-dot, .progress-bar::after, .badge.visible {
@@ -2021,7 +2466,7 @@ tbody tr:hover { background: rgba(56, 189, 248, 0.05); }
 
 /* Print styles for PDF export */
 @media print {
-    .ambient-bg, .sidebar, .topbar, .verify-banner, .header-btn-group, .btn, .action-btn, .toast-container { display: none !important; }
+    .ambient-bg, .sidebar, .topbar, .verify-banner, .header-btn-group, .btn, .action-btn, .toast-container, .quick-actions-grid, .getting-started-card { display: none !important; }
     body, .main-wrapper, .content-area { overflow: visible !important; height: auto !important; background: #fff !important; color: #000 !important; }
     .card { border: 1px solid #ccc !important; box-shadow: none !important; break-inside: avoid; background: #fff !important; }
 }
@@ -2032,7 +2477,7 @@ tbody tr:hover { background: rgba(56, 189, 248, 0.05); }
 }
 
 @media (max-width: 1320px) {
-    .grid-4, .benchmarks-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-4, .benchmarks-strip, .checklist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 1200px) {
@@ -2042,7 +2487,7 @@ tbody tr:hover { background: rgba(56, 189, 248, 0.05); }
 }
 
 @media (max-width: 1024px) {
-    .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3, .quick-actions-grid, .rule503020-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 768px) {
@@ -2058,7 +2503,7 @@ tbody tr:hover { background: rgba(56, 189, 248, 0.05); }
     .topbar { padding: 0 14px; }
     .search-bar { display: none; }
     .content-area { padding: 20px 16px 40px; }
-    .grid-4, .grid-3, .grid-2, .exec-banner, .benchmarks-strip, .form-row, .sim-result-grid {
+    .grid-4, .grid-3, .grid-2, .exec-banner, .benchmarks-strip, .form-row, .sim-result-grid, .quick-actions-grid, .checklist-grid, .rule503020-grid, .onboarding-choices {
         grid-template-columns: minmax(0, 1fr);
     }
     .calendar-grid { gap: 4px; }

@@ -55,9 +55,10 @@ let marketRates = {
 let userPrefs = JSON.parse(
     localStorage.getItem('aureonPrefs') ||
     localStorage.getItem('nexusPrefs') ||
-    '{"currency":"BRL","theme":"dark","privacy":false,"budgetAlerts":true,"autoLockMinutes":15}'
+    '{"currency":"BRL","theme":"dark","privacy":false,"budgetAlerts":true,"autoLockMinutes":15,"experienceMode":"simple","onboardingDone":false,"hideGettingStarted":false}'
 );
 if (typeof userPrefs.autoLockMinutes === 'undefined') userPrefs.autoLockMinutes = 15;
+if (!userPrefs.experienceMode) userPrefs.experienceMode = 'simple';
 
 const BANK_BRANDS = {
     'Nubank': { abbr: 'NU', color: '#8A05BE', gradient: 'linear-gradient(135deg, #8A05BE, #530082)' },
@@ -213,6 +214,99 @@ function persistPrefs() {
     localStorage.setItem('aureonPrefs', JSON.stringify(userPrefs));
 }
 
+function applyExperienceModeUI() {
+    const mode = userPrefs.experienceMode === 'advanced' ? 'advanced' : 'simple';
+    document.body.setAttribute('data-experience', mode);
+
+    const btnSimple = document.getElementById('btnModeSimple');
+    const btnAdv = document.getElementById('btnModeAdvanced');
+    if (btnSimple) btnSimple.classList.toggle('active', mode === 'simple');
+    if (btnAdv) btnAdv.classList.toggle('active', mode === 'advanced');
+
+    const selExp = document.getElementById('prefExperienceMode');
+    if (selExp) selExp.value = mode;
+
+    // Update human-friendly vs technical labels
+    document.querySelectorAll('[data-simple-label][data-adv-label]').forEach(el => {
+        el.textContent = mode === 'simple' ? el.getAttribute('data-simple-label') : el.getAttribute('data-adv-label');
+    });
+
+    const dashTitle = document.getElementById('dashMainTitle');
+    const dashSub = document.getElementById('dashMainSubtitle');
+    if (dashTitle && dashSub) {
+        if (mode === 'simple') {
+            const firstName = (currentUser?.displayName || '').split(' ')[0];
+            dashTitle.textContent = firstName ? `Olá, ${firstName}! Seu Resumo do Mês` : 'Seu Resumo Financeiro';
+            dashSub.textContent = 'Veja de forma simples quanto entrou, quanto saiu e se o mês está equilibrado.';
+        } else {
+            dashTitle.textContent = 'Visão Executiva de Renda & Patrimônio';
+            dashSub.textContent = 'Monitoramento consolidado de fluxo de caixa, contas bancárias, investimentos e renda passiva.';
+        }
+    }
+
+    const recentCard = document.getElementById('dashRecentCard');
+    if (recentCard) {
+        recentCard.style.gridColumn = mode === 'simple' ? '1 / -1' : '';
+    }
+
+    // If user switched to simple mode while viewing an advanced-only page, go to Dashboard
+    const activePage = document.querySelector('.page.active');
+    const advancedPages = ['bancos', 'investimentos', 'dividas', 'relatorios', 'simulacoes'];
+    if (mode === 'simple' && activePage && advancedPages.includes(activePage.id)) {
+        navigate('dashboard', document.querySelector('.nav-item[data-page="dashboard"]'));
+    }
+}
+
+function setExperienceMode(mode, silent = false) {
+    userPrefs.experienceMode = mode === 'advanced' ? 'advanced' : 'simple';
+    userPrefs.onboardingDone = true;
+    persistPrefs();
+    applyExperienceModeUI();
+    invalidateAndRefreshCurrent();
+    if (!silent) {
+        showToast(
+            userPrefs.experienceMode === 'simple'
+                ? 'Modo Essencial ativado — tela limpa e guiada para o dia a dia.'
+                : 'Modo Avançado ativado — Investimentos, DRE, Dívidas, FIRE e Open Finance liberados!',
+            'success'
+        );
+    }
+}
+
+function openOnboardingModal() {
+    userPrefs.hideGettingStarted = false;
+    persistPrefs();
+    const gs = document.getElementById('gettingStartedCard');
+    if (gs) gs.style.display = '';
+    const m = document.getElementById('onboardingModal');
+    if (m) m.classList.add('open');
+}
+
+function completeOnboarding(mode) {
+    const m = document.getElementById('onboardingModal');
+    if (m) m.classList.remove('open');
+    setExperienceMode(mode, false);
+}
+
+function maybeShowOnboarding() {
+    if (!userPrefs.onboardingDone) {
+        setTimeout(() => {
+            if (currentUser && !isSessionLocked) {
+                const m = document.getElementById('onboardingModal');
+                if (m) m.classList.add('open');
+            }
+        }, 350);
+    }
+}
+
+function dismissGettingStarted() {
+    userPrefs.hideGettingStarted = true;
+    persistPrefs();
+    const gs = document.getElementById('gettingStartedCard');
+    if (gs) gs.style.display = 'none';
+    showToast('Guia inicial ocultado. Você pode reexibi-lo em Segurança & Config.', 'info');
+}
+
 function applyPreferencesUI() {
     const theme = userPrefs.theme || 'dark';
     document.documentElement.setAttribute('data-theme', theme);
@@ -245,6 +339,7 @@ function applyPreferencesUI() {
     if (privIcon) {
         privIcon.className = document.body.classList.contains('privacy-mode') ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye';
     }
+    applyExperienceModeUI();
 }
 
 function toggleTheme(forceDark) {
@@ -665,11 +760,13 @@ function enterDemoMode() {
     document.getElementById('authOverlay').style.display = 'none';
     updateUserBadges();
     updateSecurityUI();
+    applyExperienceModeUI();
     loadProfiles();
     loadAllData();
     setupSearch();
     setupNotifications();
     resetInactivityTimer();
+    maybeShowOnboarding();
     showToast('Modo Demonstração ativo no Aureon (dados locais).', 'success');
 }
 
@@ -939,11 +1036,13 @@ function checkAuth() {
             document.getElementById('authOverlay').style.display = 'none';
             updateUserBadges();
             updateSecurityUI();
+            applyExperienceModeUI();
             await loadProfiles();
             await loadAllData();
             setupSearch();
             setupNotifications();
             resetInactivityTimer();
+            maybeShowOnboarding();
         } else {
             currentUser = null;
             clearSensitiveUI();
@@ -1207,9 +1306,106 @@ function isPassiveIncome(tx) {
 }
 
 /* ---------- RENDER: DASHBOARD ---------- */
+function updateGettingStartedChecklist(transactions, budgets, goals) {
+    const card = document.getElementById('gettingStartedCard');
+    if (!card) return;
+    if (userPrefs.hideGettingStarted) {
+        card.style.display = 'none';
+        return;
+    }
+    card.style.display = '';
+    const hasIncome = transactions.some(t => t.tipo === 'receita');
+    const hasExpense = transactions.some(t => t.tipo === 'despesa');
+    const hasBudget = budgets.length > 0;
+    const hasGoal = goals.length > 0;
+
+    const steps = [
+        ['stepAddIncome', hasIncome],
+        ['stepAddExpense', hasExpense],
+        ['stepAddBudget', hasBudget],
+        ['stepAddGoal', hasGoal]
+    ];
+    let doneCount = 0;
+    steps.forEach(([id, done]) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('done', done);
+        if (done) doneCount++;
+    });
+    const badge = document.getElementById('checklistCountBadge');
+    const sub = document.getElementById('checklistProgressSubtitle');
+    if (badge) badge.textContent = `${doneCount} / 4 feitos`;
+    if (sub) {
+        sub.textContent = doneCount === 4
+            ? 'Parabéns! Sua base financeira está organizada. Você já pode ocultar este guia ou testar o Modo Avançado.'
+            : 'Complete os passos abaixo para ter clareza total do seu dinheiro.';
+    }
+}
+
+function renderRule503020(monthConfirmed, totalIncome, totalExpense) {
+    const needsCats = ['Moradia', 'Alimentação', 'Saúde', 'Utilidades', 'Educação', 'Impostos'];
+    const expenses = monthConfirmed.filter(t => t.tipo === 'despesa');
+    const needsVal = expenses.filter(t => needsCats.includes(t.categoria)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
+    const wantsVal = expenses.filter(t => !needsCats.includes(t.categoria)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
+    const saveVal = Math.max(0, totalIncome - totalExpense);
+
+    const needsPct = totalIncome > 0 ? (needsVal / totalIncome) * 100 : 0;
+    const wantsPct = totalIncome > 0 ? (wantsVal / totalIncome) * 100 : 0;
+    const savePct = totalIncome > 0 ? (saveVal / totalIncome) * 100 : 0;
+
+    const setEl = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    setEl('ruleNeedsVal', formatMoney(needsVal));
+    setEl('ruleWantsVal', formatMoney(wantsVal));
+    setEl('ruleSaveVal', formatMoney(saveVal));
+    setEl('ruleNeedsPct', needsPct.toFixed(0) + '%');
+    setEl('ruleWantsPct', wantsPct.toFixed(0) + '%');
+    setEl('ruleSavePct', savePct.toFixed(0) + '%');
+
+    const nBar = document.getElementById('ruleNeedsBar');
+    const wBar = document.getElementById('ruleWantsBar');
+    const sBar = document.getElementById('ruleSaveBar');
+    if (nBar) { nBar.style.width = Math.min(100, needsPct).toFixed(1) + '%'; nBar.style.background = needsPct > 55 ? 'var(--error)' : needsPct > 50 ? 'var(--warning)' : 'var(--accent)'; }
+    if (wBar) { wBar.style.width = Math.min(100, wantsPct).toFixed(1) + '%'; wBar.style.background = wantsPct > 35 ? 'var(--error)' : wantsPct > 30 ? 'var(--warning)' : 'var(--purple)'; }
+    if (sBar) { sBar.style.width = Math.min(100, savePct).toFixed(1) + '%'; sBar.style.background = savePct >= 20 ? 'var(--success)' : savePct > 0 ? 'var(--warning)' : 'var(--error)'; }
+
+    const statusBadge = document.getElementById('rule503020StatusBadge');
+    const tipBox = document.getElementById('rule503020Tip');
+    if (!statusBadge || !tipBox) return;
+
+    let badgeText = 'Comece agora';
+    let badgeClass = 'status-info';
+    let tip = 'Clique em "Recebi dinheiro" e "Gastei dinheiro" acima para acompanhar o equilíbrio do seu mês automaticamente.';
+
+    if (totalIncome > 0) {
+        if (totalExpense > totalIncome) {
+            badgeText = 'Atenção: gastou mais que ganhou';
+            badgeClass = 'status-error';
+            tip = `Seus gastos superaram suas entradas em ${formatMoney(totalExpense - totalIncome)}. Vale revisar as maiores categorias abaixo e criar um limite de gasto.`;
+        } else if (savePct >= 20 && needsPct <= 55 && wantsPct <= 35) {
+            badgeText = 'Mês muito equilibrado!';
+            badgeClass = 'status-success';
+            tip = `Excelente! Você está guardando ${savePct.toFixed(0)}% da sua renda (${formatMoney(saveVal)}). Que tal direcionar parte disso para sua Reserva de Emergência em Metas?`;
+        } else if (needsPct > 55) {
+            badgeText = 'Essenciais acima de 50%';
+            badgeClass = 'status-warning';
+            tip = `Seus custos essenciais estão em ${needsPct.toFixed(0)}% da renda. Aos poucos, tente reduzir contas fixas ou buscar uma fonte de renda extra.`;
+        } else if (wantsPct > 35) {
+            badgeText = 'Estilo de vida acima de 30%';
+            badgeClass = 'status-warning';
+            tip = `Gastos com lazer/cartão/outros chegaram a ${wantsPct.toFixed(0)}%. Criar um teto em "Limites de Gasto" ajuda muito a frear sem sofrimento.`;
+        } else {
+            badgeText = 'No caminho certo';
+            badgeClass = 'status-info';
+            tip = `Você já está fechando no azul com ${savePct.toFixed(0)}% de sobra (${formatMoney(saveVal)}). A meta ideal da regra é chegar a 20% guardados!`;
+        }
+    }
+    statusBadge.className = 'status-badge ' + badgeClass;
+    statusBadge.textContent = badgeText;
+    tipBox.innerHTML = `<i class="fa-solid fa-lightbulb" style="color:var(--gold); font-size:16px; flex-shrink:0;"></i><span>${esc(tip)}</span>`;
+}
+
 async function renderDashboard() {
-    const [transactions, banks, investments, debts] = await Promise.all([
-        loadTransactions(), loadBanks(), loadInvestments(), loadDebts()
+    const [transactions, banks, investments, debts, budgets, goals] = await Promise.all([
+        loadTransactions(), loadBanks(), loadInvestments(), loadDebts(), loadBudgets(), loadGoals()
     ]);
 
     const bankTotal = banks.reduce((s, b) => s + (parseFloat(b.saldo) || 0), 0);
@@ -1223,6 +1419,9 @@ async function renderDashboard() {
     const totalExpense = monthConfirmed.filter(t => t.tipo === 'despesa').reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
     const cashGen = totalIncome - totalExpense;
     const savingsRate = totalIncome > 0 ? (cashGen / totalIncome) * 100 : 0;
+
+    updateGettingStartedChecklist(transactions, budgets, goals);
+    renderRule503020(monthConfirmed, totalIncome, totalExpense);
 
     const activeIncome = monthConfirmed.filter(t => t.tipo === 'receita' && !isPassiveIncome(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
     const passiveTxIncome = monthConfirmed.filter(t => t.tipo === 'receita' && isPassiveIncome(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
@@ -1298,21 +1497,34 @@ async function renderDashboard() {
     const recentBody = document.getElementById('recentTransactionsBody');
     if (recentBody) {
         recentBody.innerHTML = '';
-        transactions.slice(0, 8).forEach(t => {
-            const isIncome = t.tipo === 'receita';
-            const st = t.status || 'Confirmado';
-            const stClass = st === 'Confirmado' ? 'status-success' : 'status-warning';
-            const row = document.createElement('tr');
-            row.innerHTML = `
-                <td><i class="fa-solid fa-${isIncome ? 'arrow-trend-up' : 'arrow-trend-down'}" style="color:${isIncome ? 'var(--success)' : 'var(--error)'}; margin-right:8px;"></i>${esc(t.descricao)}</td>
-                <td><span class="tag">${esc(t.categoria)}</span></td>
-                <td><span style="font-size:12px; color:var(--text-sec);">${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}</span></td>
-                <td>${formatDate(t.data)}</td>
-                <td><span class="status-badge ${stClass}">${esc(st)}</span></td>
-                <td class="sensitive-val" style="color:${isIncome ? 'var(--success)' : 'var(--error)'}; font-weight:700;">${isIncome ? '+ ' : '- '}${formatMoney(t.valor)}</td>
+        if (!transactions.length) {
+            recentBody.innerHTML = `
+                <tr>
+                    <td colspan="6" style="text-align:center; padding:32px 16px; color:var(--text-sec); white-space:normal;">
+                        <div style="font-size:22px; color:var(--accent); margin-bottom:8px;"><i class="fa-solid fa-seedling"></i></div>
+                        <strong style="display:block; color:var(--text-main); margin-bottom:4px;">Nenhum lançamento ainda</strong>
+                        <span style="display:block; font-size:12.5px; margin-bottom:12px;">Comece anotando seu salário ou seu primeiro gasto — leva menos de 10 segundos.</span>
+                        <button class="btn btn-primary btn-sm" onclick="openTransactionModal('receita')"><i class="fa-solid fa-plus"></i> Fazer primeiro lançamento</button>
+                    </td>
+                </tr>
             `;
-            recentBody.appendChild(row);
-        });
+        } else {
+            transactions.slice(0, 8).forEach(t => {
+                const isIncome = t.tipo === 'receita';
+                const st = t.status || 'Confirmado';
+                const stClass = st === 'Confirmado' ? 'status-success' : 'status-warning';
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td><i class="fa-solid fa-${isIncome ? 'arrow-trend-up' : 'arrow-trend-down'}" style="color:${isIncome ? 'var(--success)' : 'var(--error)'}; margin-right:8px;"></i>${esc(t.descricao)}</td>
+                    <td><span class="tag">${esc(t.categoria)}</span></td>
+                    <td class="advanced-only"><span style="font-size:12px; color:var(--text-sec);">${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}</span></td>
+                    <td>${formatDate(t.data)}</td>
+                    <td><span class="status-badge ${stClass}">${esc(st)}</span></td>
+                    <td class="sensitive-val" style="color:${isIncome ? 'var(--success)' : 'var(--error)'}; font-weight:700;">${isIncome ? '+ ' : '- '}${formatMoney(t.valor)}</td>
+                `;
+                recentBody.appendChild(row);
+            });
+        }
     }
 
     // Cash Flow Chart (6 months ending at selectedYear/selectedMonth)
@@ -2705,6 +2917,67 @@ async function populateTransactionBankSelect(selectedBank) {
     if (selectedBank) sel.value = selectedBank;
 }
 
+const TX_PRESETS = {
+    receita: [
+        { icon: '💼', label: 'Salário', desc: 'Salário Mensal', cat: 'Salário', cls: 'Ativa', rec: 'Mensal' },
+        { icon: '⚡', label: 'Freela / Extra', desc: 'Renda Extra / Freelance', cat: 'Freelance / Consultoria', cls: 'Ativa', rec: 'Única' },
+        { icon: '📈', label: 'Rendimento', desc: 'Rendimento / Dividendos', cat: 'Rendimentos Renda Fixa', cls: 'Passiva', rec: 'Mensal' }
+    ],
+    despesa: [
+        { icon: '🛒', label: 'Mercado', desc: 'Supermercado', cat: 'Alimentação', cls: '', rec: 'Única' },
+        { icon: '🏠', label: 'Aluguel / Casa', desc: 'Aluguel / Moradia', cat: 'Moradia', cls: '', rec: 'Mensal' },
+        { icon: '💡', label: 'Contas (Luz/Net)', desc: 'Energia / Internet', cat: 'Utilidades', cls: '', rec: 'Mensal' },
+        { icon: '🚗', label: 'Transporte', desc: 'Transporte / Combustível', cat: 'Transporte', cls: '', rec: 'Única' },
+        { icon: '🍔', label: 'Delivery / Lazer', desc: 'Restaurante / Lazer', cat: 'Lazer', cls: '', rec: 'Única' }
+    ]
+};
+
+function renderTxPresetChips(type) {
+    const wrap = document.getElementById('txPresetChips');
+    if (!wrap) return;
+    const list = TX_PRESETS[type] || TX_PRESETS.despesa;
+    wrap.innerHTML = '';
+    list.forEach(p => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'preset-chip';
+        btn.textContent = `${p.icon} ${p.label}`;
+        btn.onclick = () => applyTxPreset(p);
+        wrap.appendChild(btn);
+    });
+}
+
+function applyTxPreset(preset) {
+    const descEl = document.getElementById('tDescricao');
+    const catEl = document.getElementById('tCategoria');
+    const clsEl = document.getElementById('tClassificacao');
+    const recEl = document.getElementById('tRecorrencia');
+    const valEl = document.getElementById('tValor');
+    if (descEl) descEl.value = preset.desc;
+    if (catEl) catEl.value = preset.cat;
+    if (clsEl && preset.cls) clsEl.value = preset.cls;
+    if (recEl && preset.rec) recEl.value = preset.rec;
+    if (valEl) valEl.focus();
+}
+
+function toggleTxAdvancedFields(forceOpen) {
+    const box = document.getElementById('txAdvancedFields');
+    const btn = document.getElementById('txMoreOptionsBtn');
+    if (!box || !btn) return;
+    const isSimple = userPrefs.experienceMode !== 'advanced';
+    if (!isSimple) {
+        box.style.display = 'block';
+        btn.style.display = 'none';
+        return;
+    }
+    const open = typeof forceOpen === 'boolean' ? forceOpen : box.style.display === 'none';
+    box.style.display = open ? 'block' : 'none';
+    btn.style.display = 'flex';
+    btn.innerHTML = open
+        ? '<i class="fa-solid fa-chevron-up"></i> Ocultar opções extras'
+        : '<i class="fa-solid fa-sliders"></i> Mais opções (conta, recorrência, pagamento, status)';
+}
+
 async function openTransactionModal(type, editId, editData) {
     document.getElementById('transactionModal').classList.add('open');
     document.getElementById('transactionId').value = editId || '';
@@ -2720,9 +2993,10 @@ async function openTransactionModal(type, editId, editData) {
     await populateTransactionBankSelect(editData ? editData.conta : '');
     const resolvedType = type || (editData ? editData.tipo : 'receita');
     document.getElementById('transactionModalTitle').textContent = editId
-        ? `Editar ${resolvedType === 'receita' ? 'Receita' : 'Despesa'}`
-        : (resolvedType === 'receita' ? 'Nova Receita' : resolvedType === 'despesa' ? 'Nova Despesa' : 'Nova Transação');
+        ? `Editar ${resolvedType === 'receita' ? 'Entrada' : 'Gasto'}`
+        : (resolvedType === 'receita' ? 'Nova Entrada (Receita)' : resolvedType === 'despesa' ? 'Novo Gasto (Despesa)' : 'Novo Lançamento');
     setTransactionType(resolvedType);
+    toggleTxAdvancedFields(!!editId);
 }
 
 function closeTransactionModal() {
@@ -2739,6 +3013,7 @@ function setTransactionType(type) {
     }
     const clsWrap = document.getElementById('tClassificacaoWrap');
     if (clsWrap) clsWrap.style.display = type === 'receita' ? 'block' : 'none';
+    renderTxPresetChips(type);
 }
 
 async function saveTransaction() {

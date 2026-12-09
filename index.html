@@ -23,7 +23,7 @@
 
     <link rel="stylesheet" href="css/style.css">
 </head>
-<body class="app-locked">
+<body class="app-locked" data-experience="simple">
 
 <!-- Ambient Aurora Background -->
 <div class="ambient-bg" aria-hidden="true">
@@ -58,24 +58,40 @@
             </div>
         </div>
 
+        <div class="mode-switcher-wrap">
+            <div class="mode-switcher" role="group" aria-label="Nível da interface">
+                <button type="button" class="mode-btn active" id="btnModeSimple" onclick="setExperienceMode('simple')" title="Interface limpa e guiada para começar a organizar suas finanças">
+                    <i class="fa-solid fa-seedling"></i> Essencial
+                </button>
+                <button type="button" class="mode-btn" id="btnModeAdvanced" onclick="setExperienceMode('advanced')" title="Todos os módulos: Investimentos, FIRE, DRE, Dívidas e Open Finance">
+                    <i class="fa-solid fa-sliders"></i> Avançado
+                </button>
+            </div>
+        </div>
+
         <nav class="nav-menu" aria-label="Menu principal">
-            <div class="nav-group-label">Principal</div>
-            <a href="#dashboard" class="nav-item active" data-page="dashboard" onclick="navigate('dashboard', this); return false;"><i class="fa-solid fa-chart-line"></i> Dashboard</a>
-            <a href="#bancos" class="nav-item" data-page="bancos" onclick="navigate('bancos', this); return false;"><i class="fa-solid fa-building-columns"></i> Open Finance &amp; API <span class="nav-pill">LAB</span></a>
-            <a href="#receitas" class="nav-item" data-page="receitas" onclick="navigate('receitas', this); return false;"><i class="fa-solid fa-arrow-trend-up"></i> Receitas &amp; Renda</a>
-            <a href="#despesas" class="nav-item" data-page="despesas" onclick="navigate('despesas', this); return false;"><i class="fa-solid fa-arrow-trend-down"></i> Despesas</a>
-
-            <div class="nav-group-label">Patrimônio</div>
-            <a href="#investimentos" class="nav-item" data-page="investimentos" onclick="navigate('investimentos', this); return false;"><i class="fa-solid fa-chart-pie"></i> Investimentos</a>
-            <a href="#orcamentos" class="nav-item" data-page="orcamentos" onclick="navigate('orcamentos', this); return false;"><i class="fa-solid fa-wallet"></i> Orçamentos</a>
-            <a href="#metas" class="nav-item" data-page="metas" onclick="navigate('metas', this); return false;"><i class="fa-solid fa-bullseye"></i> Metas</a>
-            <a href="#dividas" class="nav-item" data-page="dividas" onclick="navigate('dividas', this); return false;"><i class="fa-solid fa-credit-card"></i> Dívidas</a>
-
-            <div class="nav-group-label">Análise &amp; Gestão</div>
-            <a href="#relatorios" class="nav-item" data-page="relatorios" onclick="navigate('relatorios', this); return false;"><i class="fa-solid fa-file-invoice-dollar"></i> Relatórios &amp; DRE</a>
+            <div class="nav-group-label">Dia a Dia</div>
+            <a href="#dashboard" class="nav-item active" data-page="dashboard" onclick="navigate('dashboard', this); return false;"><i class="fa-solid fa-chart-line"></i> <span data-simple-label="Início" data-adv-label="Dashboard">Início</span></a>
+            <a href="#receitas" class="nav-item" data-page="receitas" onclick="navigate('receitas', this); return false;"><i class="fa-solid fa-arrow-trend-up"></i> <span data-simple-label="Minhas Entradas" data-adv-label="Receitas & Renda">Minhas Entradas</span></a>
+            <a href="#despesas" class="nav-item" data-page="despesas" onclick="navigate('despesas', this); return false;"><i class="fa-solid fa-arrow-trend-down"></i> <span data-simple-label="Meus Gastos" data-adv-label="Despesas">Meus Gastos</span></a>
+            <a href="#orcamentos" class="nav-item" data-page="orcamentos" onclick="navigate('orcamentos', this); return false;"><i class="fa-solid fa-wallet"></i> <span data-simple-label="Limites de Gasto" data-adv-label="Orçamentos">Limites de Gasto</span></a>
+            <a href="#metas" class="nav-item" data-page="metas" onclick="navigate('metas', this); return false;"><i class="fa-solid fa-bullseye"></i> <span data-simple-label="Meus Objetivos" data-adv-label="Metas">Meus Objetivos</span></a>
             <a href="#calendario" class="nav-item" data-page="calendario" onclick="navigate('calendario', this); return false;"><i class="fa-solid fa-calendar-days"></i> Calendário</a>
-            <a href="#simulacoes" class="nav-item" data-page="simulacoes" onclick="navigate('simulacoes', this); return false;"><i class="fa-solid fa-flask"></i> Simulações &amp; FIRE</a>
+
+            <div class="nav-group-label advanced-only">Patrimônio &amp; Avançado</div>
+            <a href="#bancos" class="nav-item advanced-only" data-page="bancos" onclick="navigate('bancos', this); return false;"><i class="fa-solid fa-building-columns"></i> Open Finance &amp; API <span class="nav-pill">LAB</span></a>
+            <a href="#investimentos" class="nav-item advanced-only" data-page="investimentos" onclick="navigate('investimentos', this); return false;"><i class="fa-solid fa-chart-pie"></i> Investimentos</a>
+            <a href="#dividas" class="nav-item advanced-only" data-page="dividas" onclick="navigate('dividas', this); return false;"><i class="fa-solid fa-credit-card"></i> Dívidas</a>
+            <a href="#relatorios" class="nav-item advanced-only" data-page="relatorios" onclick="navigate('relatorios', this); return false;"><i class="fa-solid fa-file-invoice-dollar"></i> Relatórios &amp; DRE</a>
+            <a href="#simulacoes" class="nav-item advanced-only" data-page="simulacoes" onclick="navigate('simulacoes', this); return false;"><i class="fa-solid fa-flask"></i> Simulações &amp; FIRE</a>
+
+            <div class="nav-group-label">Conta</div>
             <a href="#config" class="nav-item" data-page="config" onclick="navigate('config', this); return false;"><i class="fa-solid fa-shield-halved"></i> Segurança &amp; Config</a>
+
+            <div class="mode-upgrade-card simple-only" onclick="setExperienceMode('advanced')" role="button" tabindex="0">
+                <strong><i class="fa-solid fa-wand-magic-sparkles"></i> Quer recursos avançados?</strong>
+                Libere Investimentos, Dívidas, DRE, Open Finance e Calculadora FIRE em 1 clique.
+            </div>
         </nav>
 
         <div class="sidebar-footer">
@@ -97,7 +113,7 @@
                     <input type="text" id="globalSearchInput" placeholder="Buscar na página...">
                     <span class="search-kbd">Ctrl K</span>
                 </div>
-                <div class="market-ticker" id="liveMarketTicker" title="Cotações de mercado em tempo real (BrasilAPI / AwesomeAPI)">
+                <div class="market-ticker advanced-only" id="liveMarketTicker" title="Cotações de mercado em tempo real (BrasilAPI / AwesomeAPI)">
                     <span class="ticker-dot"></span>
                     <span class="ticker-item">Selic <strong id="tickerSelic">11.25%</strong></span>
                     <span class="ticker-item">CDI <strong id="tickerCdi">11.15%</strong></span>
@@ -170,26 +186,101 @@
             <div id="dashboard" class="page active">
                 <div class="header-actions">
                     <div>
-                        <h1>Visão Executiva de Renda &amp; Patrimônio</h1>
-                        <p class="subtitle">Monitoramento consolidado de fluxo de caixa, contas bancárias e renda passiva.</p>
+                        <h1 id="dashMainTitle">Seu Resumo Financeiro</h1>
+                        <p class="subtitle" id="dashMainSubtitle">Veja de forma simples quanto entrou, quanto saiu e quanto sobrou no mês.</p>
                     </div>
                     <div class="header-btn-group">
-                        <button class="btn btn-outline" onclick="syncAllBanks()"><i class="fa-solid fa-arrows-rotate"></i> Sincronizar Bancos</button>
-                        <button class="btn btn-primary" onclick="openTransactionModal()"><i class="fa-solid fa-plus"></i> Nova Transação</button>
+                        <button class="btn btn-outline advanced-only" onclick="syncAllBanks()"><i class="fa-solid fa-arrows-rotate"></i> Sincronizar Bancos</button>
+                        <button class="btn btn-primary" onclick="openTransactionModal()"><i class="fa-solid fa-plus"></i> Novo Lançamento</button>
                     </div>
                 </div>
 
-                <!-- Banner Executivo -->
-                <div class="exec-banner">
+                <!-- Ações Rápidas (1 clique — perfeito para iniciantes e rápido para todos) -->
+                <div class="quick-actions-grid">
+                    <button type="button" class="quick-action-btn income" onclick="openTransactionModal('receita')">
+                        <div class="quick-action-icon"><i class="fa-solid fa-plus"></i></div>
+                        <div class="quick-action-text">
+                            <strong>Recebi dinheiro</strong>
+                            <span>Salário, freela, extra ou rendimento</span>
+                        </div>
+                    </button>
+                    <button type="button" class="quick-action-btn expense" onclick="openTransactionModal('despesa')">
+                        <div class="quick-action-icon"><i class="fa-solid fa-minus"></i></div>
+                        <div class="quick-action-text">
+                            <strong>Gastei dinheiro</strong>
+                            <span>Mercado, contas, transporte ou lazer</span>
+                        </div>
+                    </button>
+                    <button type="button" class="quick-action-btn goal" onclick="openGoalModal()">
+                        <div class="quick-action-icon"><i class="fa-solid fa-bullseye"></i></div>
+                        <div class="quick-action-text">
+                            <strong>Criar um objetivo</strong>
+                            <span>Reserva de emergência, viagem ou sonho</span>
+                        </div>
+                    </button>
+                </div>
+
+                <!-- Guia Primeiros Passos (Modo Essencial) -->
+                <div class="card getting-started-card simple-only" id="gettingStartedCard">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+                        <div>
+                            <h2 style="margin-bottom:2px;"><i class="fa-solid fa-compass" style="color:var(--success); margin-right:8px;"></i>Comece por aqui — 4 passos simples</h2>
+                            <p class="subtitle" id="checklistProgressSubtitle">Complete os passos abaixo para ter clareza total do seu dinheiro.</p>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:10px;">
+                            <span class="status-badge status-success" id="checklistCountBadge">0 / 4 feitos</span>
+                            <button class="btn btn-outline btn-sm" onclick="dismissGettingStarted()" title="Ocultar guia"><i class="fa-solid fa-xmark"></i> Ocultar</button>
+                        </div>
+                    </div>
+                    <div class="checklist-grid">
+                        <div class="checklist-item" id="stepAddIncome" onclick="openTransactionModal('receita')">
+                            <div class="checklist-item-head">
+                                <strong>1. Sua renda</strong>
+                                <span class="checklist-check"><i class="fa-solid fa-check"></i></span>
+                            </div>
+                            <span>Cadastre seu salário ou ganhos do mês.</span>
+                        </div>
+                        <div class="checklist-item" id="stepAddExpense" onclick="openTransactionModal('despesa')">
+                            <div class="checklist-item-head">
+                                <strong>2. Seus gastos</strong>
+                                <span class="checklist-check"><i class="fa-solid fa-check"></i></span>
+                            </div>
+                            <span>Anote contas fixas e gastos do dia a dia.</span>
+                        </div>
+                        <div class="checklist-item" id="stepAddBudget" onclick="openBudgetModal()">
+                            <div class="checklist-item-head">
+                                <strong>3. Limite mensal</strong>
+                                <span class="checklist-check"><i class="fa-solid fa-check"></i></span>
+                            </div>
+                            <span>Defina um teto para não estourar o mês.</span>
+                        </div>
+                        <div class="checklist-item" id="stepAddGoal" onclick="openGoalModal()">
+                            <div class="checklist-item-head">
+                                <strong>4. Primeiro objetivo</strong>
+                                <span class="checklist-check"><i class="fa-solid fa-check"></i></span>
+                            </div>
+                            <span>Crie sua reserva de emergência ou meta.</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Banner Executivo (Modo Avançado) -->
+                <div class="exec-banner advanced-only">
                     <div>
-                        <div class="exec-networth-label"><i class="fa-solid fa-gem"></i> Patrimônio Líquido Consolidado</div>
+                        <div class="exec-networth-label">
+                            <i class="fa-solid fa-gem"></i> Patrimônio Líquido Consolidado
+                            <span class="help-tip" tabindex="0" data-tip="Tudo que você possui (saldo em bancos + investimentos) menos o total de dívidas em aberto.">?</span>
+                        </div>
                         <div class="exec-networth-val sensitive-val" id="execNetWorth">R$ 0,00</div>
                         <div class="exec-networth-sub sensitive-val" id="execNetWorthBreakdown">Bancos + Investimentos - Dívidas</div>
                     </div>
 
                     <div class="exec-fire-box">
                         <div class="exec-fire-header">
-                            <span><i class="fa-solid fa-fire" style="color:var(--warning); margin-right:6px;"></i>Cobertura de Renda Passiva</span>
+                            <span>
+                                <i class="fa-solid fa-fire" style="color:var(--warning); margin-right:6px;"></i>Cobertura de Renda Passiva
+                                <span class="help-tip" tabindex="0" data-tip="Percentual do seu custo de vida mensal que já é pago pelos rendimentos dos seus investimentos (FIRE).">?</span>
+                            </span>
                             <strong style="color:var(--success);" id="execFirePct">0%</strong>
                         </div>
                         <div class="progress-container">
@@ -209,7 +300,10 @@
                             </div>
                         </div>
                         <div>
-                            <div style="font-size:11.5px; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Score Financeiro</div>
+                            <div style="font-size:11.5px; color:var(--text-muted); text-transform:uppercase; font-weight:700;">
+                                Score Financeiro
+                                <span class="help-tip" tabindex="0" data-tip="Nota de 0 a 1000 calculada pela sua taxa de poupança, reserva de emergência, dívidas e renda passiva.">?</span>
+                            </div>
                             <div style="font-size:16px; font-weight:700; color:var(--text-main); margin:2px 0;" id="execScoreLabel">Excelente</div>
                             <div style="font-size:11.5px; color:var(--text-sec);" id="execScoreHint">Taxa de poupança e liquidez</div>
                         </div>
@@ -220,7 +314,7 @@
                 <div class="grid-4">
                     <div class="card kpi-card">
                         <div class="kpi-top">
-                            <span class="kpi-title">Saldo em Contas</span>
+                            <span class="kpi-title" data-simple-label="Dinheiro Guardado" data-adv-label="Saldo em Contas">Dinheiro Guardado</span>
                             <div class="kpi-icon"><i class="fa-solid fa-building-columns"></i></div>
                         </div>
                         <div class="kpi-value sensitive-val" id="kpiSaldoVal">R$ 0,00</div>
@@ -228,7 +322,7 @@
                     </div>
                     <div class="card kpi-card">
                         <div class="kpi-top">
-                            <span class="kpi-title">Renda Mensal Total</span>
+                            <span class="kpi-title" data-simple-label="Entrou no Mês" data-adv-label="Renda Mensal Total">Entrou no Mês</span>
                             <div class="kpi-icon green"><i class="fa-solid fa-arrow-trend-up"></i></div>
                         </div>
                         <div class="kpi-value sensitive-val" id="kpiReceitaVal">R$ 0,00</div>
@@ -236,7 +330,7 @@
                     </div>
                     <div class="card kpi-card">
                         <div class="kpi-top">
-                            <span class="kpi-title">Despesas do Mês</span>
+                            <span class="kpi-title" data-simple-label="Saiu no Mês" data-adv-label="Despesas do Mês">Saiu no Mês</span>
                             <div class="kpi-icon red"><i class="fa-solid fa-arrow-trend-down"></i></div>
                         </div>
                         <div class="kpi-value sensitive-val" id="kpiDespesaVal">R$ 0,00</div>
@@ -244,7 +338,7 @@
                     </div>
                     <div class="card kpi-card">
                         <div class="kpi-top">
-                            <span class="kpi-title">Geração de Caixa</span>
+                            <span class="kpi-title" data-simple-label="Sobrou no Bolso" data-adv-label="Geração de Caixa">Sobrou no Bolso</span>
                             <div class="kpi-icon purple"><i class="fa-solid fa-piggy-bank"></i></div>
                         </div>
                         <div class="kpi-value sensitive-val" id="kpiEconomiaVal">R$ 0,00</div>
@@ -252,8 +346,57 @@
                     </div>
                 </div>
 
-                <!-- Faixa Contas Conectadas -->
-                <div class="card banks-strip-card">
+                <!-- Cartão Didático: Regra 50 / 30 / 20 -->
+                <div class="card rule503020-card">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+                        <div>
+                            <h2 style="margin-bottom:2px;">
+                                <i class="fa-solid fa-scale-balanced" style="color:var(--accent); margin-right:8px;"></i>Termômetro do Mês — Regra 50 / 30 / 20
+                                <span class="help-tip" tabindex="0" data-tip="Um método simples para organizar sua renda: até 50% para contas essenciais, até 30% para estilo de vida e pelo menos 20% para guardar ou investir.">?</span>
+                            </h2>
+                            <p class="subtitle">Um guia visual simples para saber se seus gastos estão equilibrados com o que você ganha.</p>
+                        </div>
+                        <span class="status-badge status-info" id="rule503020StatusBadge">Calculando...</span>
+                    </div>
+
+                    <div class="rule503020-grid">
+                        <div class="rule-bucket">
+                            <div class="rule-bucket-head">
+                                <span><i class="fa-solid fa-house" style="color:var(--accent); margin-right:6px;"></i>Essenciais</span>
+                                <span id="ruleNeedsPct" style="color:var(--accent);">0%</span>
+                            </div>
+                            <div class="rule-bucket-val sensitive-val" id="ruleNeedsVal">R$ 0,00</div>
+                            <div class="progress-container"><div class="progress-bar" id="ruleNeedsBar" style="width:0%; background:var(--accent);"></div></div>
+                            <div class="rule-bucket-meta"><span>Moradia, contas, saúde, mercado</span><strong>Meta: até 50%</strong></div>
+                        </div>
+                        <div class="rule-bucket">
+                            <div class="rule-bucket-head">
+                                <span><i class="fa-solid fa-mug-hot" style="color:var(--purple); margin-right:6px;"></i>Estilo de Vida</span>
+                                <span id="ruleWantsPct" style="color:var(--purple);">0%</span>
+                            </div>
+                            <div class="rule-bucket-val sensitive-val" id="ruleWantsVal">R$ 0,00</div>
+                            <div class="progress-container"><div class="progress-bar" id="ruleWantsBar" style="width:0%; background:var(--purple);"></div></div>
+                            <div class="rule-bucket-meta"><span>Lazer, cartão, transporte, outros</span><strong>Meta: até 30%</strong></div>
+                        </div>
+                        <div class="rule-bucket">
+                            <div class="rule-bucket-head">
+                                <span><i class="fa-solid fa-piggy-bank" style="color:var(--success); margin-right:6px;"></i>Guardar / Futuro</span>
+                                <span id="ruleSavePct" style="color:var(--success);">0%</span>
+                            </div>
+                            <div class="rule-bucket-val sensitive-val" id="ruleSaveVal">R$ 0,00</div>
+                            <div class="progress-container"><div class="progress-bar" id="ruleSaveBar" style="width:0%; background:var(--success);"></div></div>
+                            <div class="rule-bucket-meta"><span>Sobra livre para metas e reserva</span><strong>Meta: 20%+</strong></div>
+                        </div>
+                    </div>
+
+                    <div class="rule-tip-box" id="rule503020Tip">
+                        <i class="fa-solid fa-lightbulb" style="color:var(--gold); font-size:16px;"></i>
+                        <span>Cadastre sua renda e seus gastos do mês para receber uma análise automática aqui.</span>
+                    </div>
+                </div>
+
+                <!-- Faixa Contas Conectadas (Modo Avançado) -->
+                <div class="card banks-strip-card advanced-only">
                     <div class="banks-strip-header">
                         <div style="display:flex; align-items:center; gap:10px;">
                             <i class="fa-solid fa-link" style="color:var(--accent);"></i>
@@ -271,8 +414,8 @@
                     <div class="card">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
                             <div>
-                                <h2 style="margin-bottom:2px;">Fluxo de Caixa &amp; Evolução (6 Meses)</h2>
-                                <p class="subtitle">Receitas confirmadas vs despesas mensais</p>
+                                <h2 style="margin-bottom:2px;">Entradas vs Gastos (Últimos 6 Meses)</h2>
+                                <p class="subtitle">Acompanhe a evolução do seu dinheiro mês a mês</p>
                             </div>
                         </div>
                         <div style="position:relative; height:250px;">
@@ -280,8 +423,8 @@
                         </div>
                     </div>
                     <div class="card">
-                        <h2 style="margin-bottom:2px;">Despesas por Categoria</h2>
-                        <p class="subtitle" style="margin-bottom:14px;">Distribuição do período selecionado</p>
+                        <h2 style="margin-bottom:2px;">Para Onde Vai o Dinheiro</h2>
+                        <p class="subtitle" style="margin-bottom:14px;">Gastos divididos por categoria neste mês</p>
                         <div style="position:relative; height:250px;">
                             <canvas id="expenseCategoryChart"></canvas>
                         </div>
@@ -289,11 +432,11 @@
                 </div>
 
                 <!-- Tabela Recentes + Renda Ativa vs Passiva -->
-                <div class="grid-60-40">
-                    <div class="card">
+                <div class="grid-60-40" id="dashBottomGrid">
+                    <div class="card" id="dashRecentCard">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-                            <h2 style="margin:0;">Transações Recentes</h2>
-                            <button class="btn btn-outline btn-sm" onclick="navigate('receitas', document.querySelector('[data-page=receitas]'))">Ver todas</button>
+                            <h2 style="margin:0;">Últimos Lançamentos</h2>
+                            <button class="btn btn-outline btn-sm" onclick="navigate('receitas', document.querySelector('[data-page=receitas]'))">Ver todos</button>
                         </div>
                         <div class="table-container">
                             <table>
@@ -301,7 +444,7 @@
                                     <tr>
                                         <th>Descrição</th>
                                         <th>Categoria</th>
-                                        <th>Banco / Método</th>
+                                        <th class="advanced-only">Banco / Método</th>
                                         <th>Data</th>
                                         <th>Status</th>
                                         <th>Valor</th>
@@ -312,8 +455,11 @@
                         </div>
                     </div>
 
-                    <div class="card">
-                        <h2 style="margin-bottom:2px;">Matriz de Renda (Ativa vs Passiva)</h2>
+                    <div class="card advanced-only">
+                        <h2 style="margin-bottom:2px;">
+                            Matriz de Renda (Ativa vs Passiva)
+                            <span class="help-tip" tabindex="0" data-tip="Renda Ativa vem do seu trabalho (salário/PJ). Renda Passiva vem do dinheiro trabalhando por você (dividendos, juros, aluguéis).">?</span>
+                        </h2>
                         <p class="subtitle" style="margin-bottom:14px;">Qualidade das suas fontes de renda no mês</p>
                         <div style="position:relative; height:190px;">
                             <canvas id="incomeSplitChart"></canvas>
@@ -523,7 +669,7 @@
                         <div class="kpi-trend trend-up" id="kpiRendaPassivaTrend">—</div>
                     </div>
                     <div class="card kpi-card">
-                        <div class="kpi-top"><span class="kpi-title">Receita Recorrente (MRR)</span><div class="kpi-icon amber"><i class="fa-solid fa-repeat"></i></div></div>
+                        <div class="kpi-top"><span class="kpi-title">Receita Recorrente (MRR) <span class="help-tip" tabindex="0" data-tip="Monthly Recurring Revenue: soma das entradas que se repetem todo mês (como salário, aluguel ou mensalidades).">?</span></span><div class="kpi-icon amber"><i class="fa-solid fa-repeat"></i></div></div>
                         <div class="kpi-value sensitive-val" id="kpiMRRVal">R$ 0,00</div>
                         <div class="kpi-trend" id="kpiMRRTrend">—</div>
                     </div>
@@ -678,7 +824,7 @@
                         <div class="kpi-trend trend-up" id="kpiDividendosTrend">—</div>
                     </div>
                     <div class="card kpi-card">
-                        <div class="kpi-top"><span class="kpi-title">Yield on Cost (Mensal)</span><div class="kpi-icon amber"><i class="fa-solid fa-coins"></i></div></div>
+                        <div class="kpi-top"><span class="kpi-title">Yield on Cost (Mensal) <span class="help-tip" tabindex="0" data-tip="Percentual que seus dividendos mensais representam sobre o valor total investido na carteira.">?</span></span><div class="kpi-icon amber"><i class="fa-solid fa-coins"></i></div></div>
                         <div class="kpi-value" id="kpiYieldVal">0.00%</div>
                         <div class="kpi-trend" id="kpiYieldTrend">—</div>
                     </div>
@@ -804,7 +950,7 @@
 
                 <div class="grid-60-40">
                     <div class="card">
-                        <h2>DRE — Demonstrativo de Resultados (<span id="drePeriodLabel">—</span>)</h2>
+                        <h2>DRE — Demonstrativo de Resultados (<span id="drePeriodLabel">—</span>) <span class="help-tip" tabindex="0" data-tip="Resumo contábil simples: mostra suas receitas brutas, impostos, custos fixos/variáveis e quanto sobrou líquido no período.">?</span></h2>
                         <div class="table-container">
                             <table>
                                 <thead><tr><th>Conta Gerencial</th><th>Participação</th><th>Valor</th></tr></thead>
@@ -903,7 +1049,7 @@
                         </div>
                         <button class="btn btn-success" onclick="calcularFIRE()" style="width: 100%; justify-content: center;"><i class="fa-solid fa-rocket"></i> Simular Independência Financeira</button>
                         <div class="sim-result-grid">
-                            <div class="sim-result-box"><div class="label">Número FIRE (Regra 4%)</div><div class="value" id="fireNumeroAlvo" style="color:var(--accent);">—</div></div>
+                            <div class="sim-result-box"><div class="label">Número FIRE (Regra 4%) <span class="help-tip" tabindex="0" data-tip="Patrimônio estimado (25x seu custo anual) para que os rendimentos paguem seu custo de vida sem esgotar o principal.">?</span></div><div class="value" id="fireNumeroAlvo" style="color:var(--accent);">—</div></div>
                             <div class="sim-result-box"><div class="label">Tempo Estimado</div><div class="value" id="fireTempoAnos" style="color:var(--success);">—</div></div>
                             <div class="sim-result-box"><div class="label">Renda Passiva / Mês</div><div class="value" id="fireRendaPassivaAlvo">—</div></div>
                         </div>
@@ -992,6 +1138,13 @@
 
                     <div class="card">
                         <h2>Preferências do Sistema</h2>
+                        <div class="form-group">
+                            <label>Nível de Experiência da Interface</label>
+                            <select class="form-control" id="prefExperienceMode" onchange="setExperienceMode(this.value)">
+                                <option value="simple">Modo Essencial (Iniciante — simples e guiado)</option>
+                                <option value="advanced">Modo Avançado (Completo — Investimentos, FIRE, DRE e API)</option>
+                            </select>
+                        </div>
                         <div class="form-group"><label>Moeda de exibição</label>
                             <select class="form-control" id="prefCurrency" onchange="savePreferences()">
                                 <option value="BRL">Real Brasileiro (R$)</option>
@@ -1010,6 +1163,9 @@
                         <div class="toggle-row">
                             <div class="toggle-row-text"><strong>Alertas de orçamento (80%)</strong><span>Exibir alertas no sino de notificações</span></div>
                             <label class="switch"><input type="checkbox" id="prefBudgetAlerts" checked onchange="savePreferences()"><span class="slider"></span></label>
+                        </div>
+                        <div style="margin-top:12px;">
+                            <button class="btn btn-outline btn-sm" onclick="openOnboardingModal()"><i class="fa-solid fa-compass"></i> Rever Guia de Boas-vindas</button>
                         </div>
                     </div>
 
@@ -1120,7 +1276,7 @@
 </div>
 
 <!-- MODAL: NOVA TRANSAÇÃO -->
-<div class="modal-overlay" id="transactionModal">
+<div class="modal-overlay" id="transactionModal" role="dialog" aria-modal="true">
     <div class="modal">
         <div class="modal-header">
             <h2 id="transactionModalTitle">Nova Transação</h2>
@@ -1128,45 +1284,51 @@
         </div>
         <input type="hidden" id="transactionId">
         <div class="type-toggle" id="typeToggle">
-            <label class="checked" onclick="setTransactionType('receita')"><input type="radio" name="tType" value="receita" checked><span><i class="fa-solid fa-arrow-trend-up"></i> Receita</span></label>
-            <label onclick="setTransactionType('despesa')"><input type="radio" name="tType" value="despesa"><span><i class="fa-solid fa-arrow-trend-down"></i> Despesa</span></label>
+            <label class="checked" onclick="setTransactionType('receita')"><input type="radio" name="tType" value="receita" checked><span><i class="fa-solid fa-arrow-trend-up"></i> Recebi (Entrada)</span></label>
+            <label onclick="setTransactionType('despesa')"><input type="radio" name="tType" value="despesa"><span><i class="fa-solid fa-arrow-trend-down"></i> Gastei (Saída)</span></label>
         </div>
+        <div class="preset-chips" id="txPresetChips"></div>
         <div class="form-group" style="margin-top: 14px;">
-            <label>Descrição</label>
-            <input type="text" class="form-control" id="tDescricao" placeholder="Ex: Pró-labore, Dividendos FII, Supermercado...">
+            <label>O que foi? (Descrição)</label>
+            <input type="text" class="form-control" id="tDescricao" placeholder="Ex: Salário, Supermercado, Aluguel...">
         </div>
         <div class="form-row">
             <div class="form-group">
-                <label>Valor (R$)</label>
+                <label>Quanto? (R$)</label>
                 <input type="number" class="form-control" id="tValor" placeholder="0,00" step="0.01">
             </div>
             <div class="form-group">
-                <label>Data</label>
+                <label>Quando? (Data)</label>
                 <input type="date" class="form-control" id="tData">
             </div>
         </div>
-        <div class="form-row">
-            <div class="form-group">
-                <label>Categoria</label>
-                <select class="form-control" id="tCategoria">
-                    <option value="Salário">Salário</option>
-                    <option value="Pró-labore / PJ">Pró-labore / PJ</option>
-                    <option value="Freelance / Consultoria">Freelance / Consultoria</option>
-                    <option value="Dividendos / JCP">Dividendos / JCP</option>
-                    <option value="Aluguéis / FIIs">Aluguéis / FIIs</option>
-                    <option value="Rendimentos Renda Fixa">Rendimentos Renda Fixa</option>
-                    <option value="Moradia">Moradia</option>
-                    <option value="Alimentação">Alimentação</option>
-                    <option value="Transporte">Transporte</option>
-                    <option value="Lazer">Lazer</option>
-                    <option value="Saúde">Saúde</option>
-                    <option value="Educação">Educação</option>
-                    <option value="Utilidades">Utilidades</option>
-                    <option value="Cartão">Cartão</option>
-                    <option value="Impostos">Impostos</option>
-                    <option value="Outros">Outros</option>
-                </select>
-            </div>
+        <div class="form-group">
+            <label>Categoria</label>
+            <select class="form-control" id="tCategoria">
+                <option value="Salário">Salário</option>
+                <option value="Pró-labore / PJ">Pró-labore / PJ</option>
+                <option value="Freelance / Consultoria">Freelance / Consultoria</option>
+                <option value="Dividendos / JCP">Dividendos / JCP</option>
+                <option value="Aluguéis / FIIs">Aluguéis / FIIs</option>
+                <option value="Rendimentos Renda Fixa">Rendimentos Renda Fixa</option>
+                <option value="Moradia">Moradia</option>
+                <option value="Alimentação">Alimentação</option>
+                <option value="Transporte">Transporte</option>
+                <option value="Lazer">Lazer</option>
+                <option value="Saúde">Saúde</option>
+                <option value="Educação">Educação</option>
+                <option value="Utilidades">Utilidades</option>
+                <option value="Cartão">Cartão</option>
+                <option value="Impostos">Impostos</option>
+                <option value="Outros">Outros</option>
+            </select>
+        </div>
+
+        <button type="button" class="more-options-toggle" id="txMoreOptionsBtn" onclick="toggleTxAdvancedFields()">
+            <i class="fa-solid fa-sliders"></i> Mais opções (conta, recorrência, pagamento, status)
+        </button>
+
+        <div id="txAdvancedFields">
             <div class="form-group" id="tClassificacaoWrap">
                 <label>Classificação de Renda</label>
                 <select class="form-control" id="tClassificacao">
@@ -1174,40 +1336,40 @@
                     <option value="Passiva">Renda Passiva (Ativos / Dividendos)</option>
                 </select>
             </div>
-        </div>
-        <div class="form-row">
-            <div class="form-group">
-                <label>Conta Bancária Vinculada</label>
-                <select class="form-control" id="tConta"></select>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Conta Bancária Vinculada</label>
+                    <select class="form-control" id="tConta"></select>
+                </div>
+                <div class="form-group">
+                    <label>Método de Pagamento</label>
+                    <select class="form-control" id="tMetodo">
+                        <option value="PIX">PIX</option>
+                        <option value="Cartão de Crédito">Cartão de Crédito</option>
+                        <option value="Débito">Débito</option>
+                        <option value="TED / DOC">TED / DOC</option>
+                        <option value="Boleto">Boleto</option>
+                        <option value="Crédito em Conta">Crédito em Conta</option>
+                    </select>
+                </div>
             </div>
-            <div class="form-group">
-                <label>Método de Pagamento</label>
-                <select class="form-control" id="tMetodo">
-                    <option value="PIX">PIX</option>
-                    <option value="Cartão de Crédito">Cartão de Crédito</option>
-                    <option value="Débito">Débito</option>
-                    <option value="TED / DOC">TED / DOC</option>
-                    <option value="Boleto">Boleto</option>
-                    <option value="Crédito em Conta">Crédito em Conta</option>
-                </select>
-            </div>
-        </div>
-        <div class="form-row">
-            <div class="form-group">
-                <label>Recorrência</label>
-                <select class="form-control" id="tRecorrencia">
-                    <option value="Única">Única</option>
-                    <option value="Mensal">Mensal</option>
-                    <option value="Semanal">Semanal</option>
-                    <option value="Anual">Anual</option>
-                </select>
-            </div>
-            <div class="form-group">
-                <label>Status</label>
-                <select class="form-control" id="tStatus">
-                    <option value="Confirmado">Confirmado</option>
-                    <option value="Pendente">Pendente</option>
-                </select>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Recorrência</label>
+                    <select class="form-control" id="tRecorrencia">
+                        <option value="Única">Única</option>
+                        <option value="Mensal">Mensal (repete todo mês)</option>
+                        <option value="Semanal">Semanal</option>
+                        <option value="Anual">Anual</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Status</label>
+                    <select class="form-control" id="tStatus">
+                        <option value="Confirmado">Confirmado (já pago/recebido)</option>
+                        <option value="Pendente">Pendente (a pagar/receber)</option>
+                    </select>
+                </div>
             </div>
         </div>
         <div style="display: flex; gap: 12px; margin-top: 8px;">
@@ -1539,6 +1701,33 @@
             <button class="btn btn-primary" style="width:100%; justify-content:center;" onclick="unlockSession()"><i class="fa-solid fa-unlock-keyhole"></i> Desbloquear Aureon</button>
             <button class="btn btn-outline btn-sm" style="width:100%; justify-content:center;" onclick="handleLogout()"><i class="fa-solid fa-right-from-bracket"></i> Encerrar Sessão</button>
         </div>
+    </div>
+</div>
+
+<!-- MODAL: BOAS-VINDAS / ESCOLHA DE EXPERIÊNCIA -->
+<div class="modal-overlay" id="onboardingModal" role="dialog" aria-modal="true" style="z-index: 1850;">
+    <div class="modal" style="max-width: 560px; text-align:center;">
+        <div class="logo-mark" style="width:52px; height:52px; margin:0 auto 12px; border-radius:15px;">
+            <i class="fa-solid fa-wand-magic-sparkles" style="color:var(--accent); font-size:22px;"></i>
+        </div>
+        <h2 style="font-size:21px; margin-bottom:6px;">Bem-vindo(a) ao Aureon!</h2>
+        <p class="subtitle" style="line-height:1.5;">Escolha como prefere usar o aplicativo hoje. Você pode alternar entre os dois modos a qualquer momento no menu lateral.</p>
+
+        <div class="onboarding-choices">
+            <button type="button" class="onboarding-choice-card recommended" onclick="completeOnboarding('simple')">
+                <span class="onboarding-tag">Recomendado para começar</span>
+                <div class="onboarding-choice-icon" style="background:var(--success-soft); color:var(--success);"><i class="fa-solid fa-seedling"></i></div>
+                <strong>Modo Essencial</strong>
+                <p>Interface leve e guiada: anote entradas e gastos em segundos, acompanhe a Regra 50/30/20, limites e objetivos sem jargões.</p>
+            </button>
+            <button type="button" class="onboarding-choice-card" onclick="completeOnboarding('advanced')">
+                <span class="onboarding-tag" style="background:var(--info-soft); color:var(--accent);">Controle completo</span>
+                <div class="onboarding-choice-icon" style="background:var(--info-soft); color:var(--accent);"><i class="fa-solid fa-sliders"></i></div>
+                <strong>Modo Avançado</strong>
+                <p>Todos os 12 módulos ativos: Carteira de Investimentos, Open Finance/OFX, DRE, Dívidas, Score Financeiro e Calculadora FIRE.</p>
+            </button>
+        </div>
+        <p style="font-size:11.5px; color:var(--text-muted); margin-top:6px;">Seus dados são compartilhados entre os dois modos — nada se perde ao alternar.</p>
     </div>
 </div>
 
