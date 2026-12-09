@@ -1,0 +1,109 @@
+rules_version = '2';
+
+// ============================================================
+// AUREON — Regras de Segurança do Cloud Firestore
+// Cole este arquivo em: Firebase Console > Firestore > Regras
+// ============================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Garante que o usuário está autenticado e acessando SOMENTE sua própria árvore
+    function isOwner(userId) {
+      return request.auth != null
+        && request.auth.uid == userId;
+    }
+
+    // 2. (RECOMENDADO) Exige e-mail verificado para gravar dados
+    //    Se quiser exigir também para leitura, adicione hasVerifiedEmail() em read.
+    function hasVerifiedEmail() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    // 3. (OPCIONAL - LISTA PRIVADA DE AMIGOS)
+    //    Para restringir o app apenas a você e seus amigos, substitua a lista abaixo
+    //    e troque `isAllowedUser(userId)` por `isOwner(userId) && isAllowedFriend()`.
+    // function isAllowedFriend() {
+    //   return request.auth.token.email in [
+    //     'seu-email@gmail.com',
+    //     'amigo1@gmail.com',
+    //     'amigo2@gmail.com'
+    //   ];
+    // }
+
+    function isAllowedUser(userId) {
+      return isOwner(userId);
+      // Para ativar lista fechada de amigos + e-mail verificado, use:
+      // return isOwner(userId) && hasVerifiedEmail() && isAllowedFriend();
+    }
+
+    // Validadores de tipos e tamanhos (evita abuso de cota e dados malformados)
+    function validString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function validNumber(val) {
+      return (val is int || val is float) && val >= -1000000000 && val <= 1000000000;
+    }
+
+    function validCollection(col) {
+      return col in ['transactions', 'banks', 'investments', 'budgets', 'goals', 'debts'];
+    }
+
+    // Documento de metadados do usuário (ex.: telefone, preferências)
+    match /users/{userId} {
+      allow read: if isAllowedUser(userId);
+      allow create, update: if isAllowedUser(userId)
+        && request.resource.data.keys().size() <= 15
+        && (!('phone' in request.resource.data) || validString(request.resource.data.phone, 40))
+        && (!('displayName' in request.resource.data) || validString(request.resource.data.displayName, 120));
+      allow delete: if false;
+
+      // Perfis financeiros (Pessoal, PJ, Investidor, etc.)
+      match /profiles/{profileId} {
+        allow read: if isAllowedUser(userId);
+        allow create, update: if isAllowedUser(userId)
+          && validString(request.resource.data.nome, 80)
+          && (!('tipo' in request.resource.data) || validString(request.resource.data.tipo, 40))
+          && request.resource.data.keys().size() <= 10;
+        allow delete: if isAllowedUser(userId) && profileId != 'default';
+
+        // Coleções financeiras do perfil
+        match /{colName}/{docId} {
+          allow read: if isAllowedUser(userId) && validCollection(colName);
+          allow delete: if isAllowedUser(userId) && validCollection(colName);
+
+          allow create, update: if isAllowedUser(userId)
+            && validCollection(colName)
+            && request.resource.data.keys().size() <= 20
+            && (
+              (colName == 'transactions'
+                && validString(request.resource.data.descricao, 180)
+                && validNumber(request.resource.data.valor)
+                && request.resource.data.tipo in ['receita', 'despesa'])
+              || (colName == 'banks'
+                && validString(request.resource.data.instituicao, 80)
+                && validNumber(request.resource.data.saldo))
+              || (colName == 'investments'
+                && validString(request.resource.data.nome, 120)
+                && validNumber(request.resource.data.valor))
+              || (colName == 'budgets'
+                && validString(request.resource.data.categoria, 60)
+                && validNumber(request.resource.data.limite)
+                && request.resource.data.limite > 0)
+              || (colName == 'goals'
+                && validString(request.resource.data.titulo, 120)
+                && validNumber(request.resource.data.valorAlvo))
+              || (colName == 'debts'
+                && validString(request.resource.data.nome, 120)
+                && validNumber(request.resource.data.valorTotal))
+            );
+        }
+      }
+    }
+
+    // Bloqueia absolutamente qualquer outro caminho do banco
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

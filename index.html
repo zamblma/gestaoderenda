@@ -3,7 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Nexus Wealth | Gestão Profissional de Renda & Open Finance</title>
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#050811">
+    <title>Aureon | Gestão Inteligente de Renda &amp; Patrimônio</title>
+
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="shortcut icon" type="image/svg+xml" href="favicon.svg">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18,43 +23,64 @@
 
     <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
+<body class="app-locked">
+
+<!-- Ambient Aurora Background -->
+<div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-grid"></div>
+    <div class="aurora-orb aurora-orb-1"></div>
+    <div class="aurora-orb aurora-orb-2"></div>
+    <div class="aurora-orb aurora-orb-3"></div>
+</div>
 
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar(false)"></div>
 
 <div class="app-container">
     <aside class="sidebar" id="appSidebar">
         <div class="logo-area" onclick="navigate('dashboard', document.querySelector('.nav-item'))">
-            <div class="logo-mark"><i class="fa-solid fa-infinity"></i></div>
+            <div class="logo-mark" aria-hidden="true">
+                <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="logoPrism" x1="16" y1="50" x2="48" y2="12" gradientUnits="userSpaceOnUse">
+                            <stop offset="0%" stop-color="#38BDF8"/>
+                            <stop offset="50%" stop-color="#818CF8"/>
+                            <stop offset="100%" stop-color="#34D399"/>
+                        </linearGradient>
+                    </defs>
+                    <path d="M32 10L51 50H42.2L32 27.6L21.8 50H13L32 10Z" fill="url(#logoPrism)"/>
+                    <path d="M23.5 40.5H40.5L37.4 46H26.6L23.5 40.5Z" fill="#FDE68A"/>
+                    <circle cx="32" cy="10.5" r="3" fill="#F8FAFC"/>
+                </svg>
+            </div>
             <div class="logo-text">
-                <strong>Nexus Wealth</strong>
-                <span>Renda &amp; Open Finance</span>
+                <strong>Aureon</strong>
+                <span>Renda &amp; Patrimônio</span>
             </div>
         </div>
 
-        <nav class="nav-menu">
+        <nav class="nav-menu" aria-label="Menu principal">
             <div class="nav-group-label">Principal</div>
-            <a class="nav-item active" data-page="dashboard" onclick="navigate('dashboard', this)"><i class="fa-solid fa-chart-line"></i> Dashboard</a>
-            <a class="nav-item" data-page="bancos" onclick="navigate('bancos', this)"><i class="fa-solid fa-building-columns"></i> Open Finance &amp; API <span class="nav-pill">API</span></a>
-            <a class="nav-item" data-page="receitas" onclick="navigate('receitas', this)"><i class="fa-solid fa-arrow-trend-up"></i> Receitas &amp; Renda</a>
-            <a class="nav-item" data-page="despesas" onclick="navigate('despesas', this)"><i class="fa-solid fa-arrow-trend-down"></i> Despesas</a>
+            <a href="#dashboard" class="nav-item active" data-page="dashboard" onclick="navigate('dashboard', this); return false;"><i class="fa-solid fa-chart-line"></i> Dashboard</a>
+            <a href="#bancos" class="nav-item" data-page="bancos" onclick="navigate('bancos', this); return false;"><i class="fa-solid fa-building-columns"></i> Open Finance &amp; API <span class="nav-pill">LAB</span></a>
+            <a href="#receitas" class="nav-item" data-page="receitas" onclick="navigate('receitas', this); return false;"><i class="fa-solid fa-arrow-trend-up"></i> Receitas &amp; Renda</a>
+            <a href="#despesas" class="nav-item" data-page="despesas" onclick="navigate('despesas', this); return false;"><i class="fa-solid fa-arrow-trend-down"></i> Despesas</a>
 
             <div class="nav-group-label">Patrimônio</div>
-            <a class="nav-item" data-page="investimentos" onclick="navigate('investimentos', this)"><i class="fa-solid fa-chart-pie"></i> Investimentos</a>
-            <a class="nav-item" data-page="orcamentos" onclick="navigate('orcamentos', this)"><i class="fa-solid fa-wallet"></i> Orçamentos</a>
-            <a class="nav-item" data-page="metas" onclick="navigate('metas', this)"><i class="fa-solid fa-bullseye"></i> Metas</a>
-            <a class="nav-item" data-page="dividas" onclick="navigate('dividas', this)"><i class="fa-solid fa-credit-card"></i> Dívidas</a>
+            <a href="#investimentos" class="nav-item" data-page="investimentos" onclick="navigate('investimentos', this); return false;"><i class="fa-solid fa-chart-pie"></i> Investimentos</a>
+            <a href="#orcamentos" class="nav-item" data-page="orcamentos" onclick="navigate('orcamentos', this); return false;"><i class="fa-solid fa-wallet"></i> Orçamentos</a>
+            <a href="#metas" class="nav-item" data-page="metas" onclick="navigate('metas', this); return false;"><i class="fa-solid fa-bullseye"></i> Metas</a>
+            <a href="#dividas" class="nav-item" data-page="dividas" onclick="navigate('dividas', this); return false;"><i class="fa-solid fa-credit-card"></i> Dívidas</a>
 
             <div class="nav-group-label">Análise &amp; Gestão</div>
-            <a class="nav-item" data-page="relatorios" onclick="navigate('relatorios', this)"><i class="fa-solid fa-file-invoice-dollar"></i> Relatórios &amp; DRE</a>
-            <a class="nav-item" data-page="calendario" onclick="navigate('calendario', this)"><i class="fa-solid fa-calendar-days"></i> Calendário</a>
-            <a class="nav-item" data-page="simulacoes" onclick="navigate('simulacoes', this)"><i class="fa-solid fa-flask"></i> Simulações &amp; FIRE</a>
-            <a class="nav-item" data-page="config" onclick="navigate('config', this)"><i class="fa-solid fa-gear"></i> Configurações</a>
+            <a href="#relatorios" class="nav-item" data-page="relatorios" onclick="navigate('relatorios', this); return false;"><i class="fa-solid fa-file-invoice-dollar"></i> Relatórios &amp; DRE</a>
+            <a href="#calendario" class="nav-item" data-page="calendario" onclick="navigate('calendario', this); return false;"><i class="fa-solid fa-calendar-days"></i> Calendário</a>
+            <a href="#simulacoes" class="nav-item" data-page="simulacoes" onclick="navigate('simulacoes', this); return false;"><i class="fa-solid fa-flask"></i> Simulações &amp; FIRE</a>
+            <a href="#config" class="nav-item" data-page="config" onclick="navigate('config', this); return false;"><i class="fa-solid fa-shield-halved"></i> Segurança &amp; Config</a>
         </nav>
 
         <div class="sidebar-footer">
             <div class="sidebar-footer-card">
-                <strong><i class="fa-solid fa-shield-halved" style="color: var(--success);"></i> Gateway Open Finance</strong>
+                <strong><i class="fa-solid fa-shield-halved" style="color: var(--success);"></i> <span id="sidebarSecurityTitle">Sessão Protegida</span></strong>
                 <span id="sidebarSyncStatus">Pronto para sincronizar</span>
             </div>
         </div>
@@ -68,7 +94,8 @@
                 </button>
                 <div class="search-bar">
                     <i class="fa-solid fa-magnifying-glass"></i>
-                    <input type="text" id="globalSearchInput" placeholder="Buscar transações, bancos, ativos...">
+                    <input type="text" id="globalSearchInput" placeholder="Buscar na página...">
+                    <span class="search-kbd">Ctrl K</span>
                 </div>
                 <div class="market-ticker" id="liveMarketTicker" title="Cotações de mercado em tempo real (BrasilAPI / AwesomeAPI)">
                     <span class="ticker-dot"></span>
@@ -88,6 +115,10 @@
 
                 <button class="icon-btn" onclick="togglePrivacyMode()" title="Ocultar / Mostrar valores (Modo Privacidade)">
                     <i class="fa-regular fa-eye" id="privacyToggleIcon"></i>
+                </button>
+
+                <button class="icon-btn" onclick="lockSessionManual()" title="Bloquear tela agora (Privacidade rápida)">
+                    <i class="fa-solid fa-lock"></i>
                 </button>
 
                 <button class="icon-btn" onclick="toggleTheme()" title="Alternar Tema Claro / Escuro">
@@ -114,12 +145,24 @@
                     </div>
                 </div>
 
-                <div class="avatar" id="topbarAvatar">NW</div>
+                <div class="avatar" id="topbarAvatar">AU</div>
                 <button class="btn btn-outline btn-sm" onclick="handleLogout()" title="Sair / Trocar Conta">
                     <i class="fa-solid fa-right-from-bracket"></i> <span class="hide-sm">Sair</span>
                 </button>
             </div>
         </header>
+
+        <!-- Banner de Verificação de E-mail (Contas Firebase) -->
+        <div class="verify-banner" id="emailVerifyBanner">
+            <div class="verify-banner-left">
+                <i class="fa-solid fa-envelope-circle-check" style="color:var(--warning); font-size:16px;"></i>
+                <span><strong>Verifique seu e-mail</strong> para aumentar a proteção da sua conta no Firebase e evitar bloqueios de acesso.</span>
+            </div>
+            <div class="header-btn-group">
+                <button class="btn btn-outline btn-sm" onclick="resendEmailVerification()"><i class="fa-solid fa-paper-plane"></i> Reenviar e-mail</button>
+                <button class="btn btn-success btn-sm" onclick="refreshEmailVerificationStatus()"><i class="fa-solid fa-rotate"></i> Já verifiquei</button>
+            </div>
+        </div>
 
         <div class="content-area">
 
@@ -345,10 +388,15 @@
                     <div class="card">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
                             <div>
-                                <h2 style="margin-bottom:2px;"><i class="fa-solid fa-code" style="color:var(--accent); margin-right:8px;"></i>Gateway Open Finance &amp; Conectores API</h2>
-                                <p class="subtitle">Configure suas credenciais Pluggy, Belvo ou API Bancária Direta (OAuth2 / mTLS)</p>
+                                <h2 style="margin-bottom:2px;"><i class="fa-solid fa-code" style="color:var(--accent); margin-right:8px;"></i>Gateway Open Finance (Simulador)</h2>
+                                <p class="subtitle">Teste conectores Pluggy, Belvo ou API Bancária em ambiente de simulação segura</p>
                             </div>
-                            <span class="status-badge status-info"><span class="status-dot"></span> REST / TLS 1.3</span>
+                            <span class="status-badge status-warning"><span class="status-dot"></span> Sandbox Local</span>
+                        </div>
+
+                        <div class="security-notice">
+                            <i class="fa-solid fa-shield-halved"></i>
+                            <span><strong>Proteção de Credenciais:</strong> por segurança, chaves secretas (Client Secret / Tokens) <strong>nunca</strong> são salvas no navegador. Para conexões bancárias reais em produção, utilize um backend seguro ou Cloud Functions.</span>
                         </div>
 
                         <div class="form-row">
@@ -365,8 +413,8 @@
                             <div class="form-group">
                                 <label>Ambiente</label>
                                 <select class="form-control" id="apiEnvSelect">
-                                    <option value="sandbox">Sandbox (Testes)</option>
-                                    <option value="production">Produção (Live)</option>
+                                    <option value="sandbox">Sandbox (Simulador)</option>
+                                    <option value="production">Produção (Requer Backend)</option>
                                 </select>
                             </div>
                         </div>
@@ -379,22 +427,22 @@
                         <div class="form-row">
                             <div class="form-group">
                                 <label>Client ID / API Key</label>
-                                <input type="text" class="form-control mono" id="apiClientId" placeholder="cli_live_9f8a2c...">
+                                <input type="text" class="form-control mono" id="apiClientId" placeholder="cli_sandbox_9f8a2c...">
                             </div>
                             <div class="form-group">
-                                <label>Client Secret / Bearer Token</label>
-                                <input type="password" class="form-control mono" id="apiClientSecret" placeholder="••••••••••••">
+                                <label>Client Secret (apenas sessão)</label>
+                                <input type="password" class="form-control mono" id="apiClientSecret" placeholder="Não salvo em disco" autocomplete="off">
                             </div>
                         </div>
 
                         <div class="form-group">
-                            <label>Webhook Callback URL (Recebimento Automático de Eventos)</label>
-                            <input type="text" class="form-control mono" id="apiWebhookUrl" value="https://nexuswealth.app/api/webhooks/open-finance">
+                            <label>Webhook Callback URL</label>
+                            <input type="text" class="form-control mono" id="apiWebhookUrl" value="https://aureon.app/api/webhooks/open-finance">
                         </div>
 
                         <div class="header-btn-group">
-                            <button class="btn btn-primary" onclick="testApiHandshake()"><i class="fa-solid fa-bolt"></i> Testar Handshake API</button>
-                            <button class="btn btn-outline" onclick="saveApiGatewayConfig()"><i class="fa-solid fa-floppy-disk"></i> Salvar Credenciais</button>
+                            <button class="btn btn-primary" onclick="testApiHandshake()"><i class="fa-solid fa-bolt"></i> Simular Handshake</button>
+                            <button class="btn btn-outline" onclick="saveApiGatewayConfig()"><i class="fa-solid fa-floppy-disk"></i> Salvar Config (sem segredo)</button>
                             <button class="btn btn-outline btn-sm" onclick="clearApiConsole()" style="margin-left:auto;">Limpar Log</button>
                         </div>
 
@@ -867,8 +915,8 @@
             <div id="config" class="page">
                 <div class="header-actions">
                     <div>
-                        <h1>Configurações &amp; Backup</h1>
-                        <p class="subtitle">Gerencie perfil, preferências visuais, múltiplos perfis (PF/PJ) e backup dos dados.</p>
+                        <h1>Segurança, Configurações &amp; Backup</h1>
+                        <p class="subtitle">Proteção de conta Firebase, bloqueio por inatividade, múltiplos perfis (PF/PJ) e backup dos dados.</p>
                     </div>
                 </div>
 
@@ -876,10 +924,10 @@
                     <div class="card">
                         <h2>Perfil do Usuário</h2>
                         <div class="settings-profile-header">
-                            <div class="settings-avatar" id="configAvatar">NW</div>
+                            <div class="settings-avatar" id="configAvatar">AU</div>
                             <div>
                                 <strong style="font-size:15px;" id="configProfileModeTag">Conta Conectada</strong>
-                                <p class="subtitle" style="margin:2px 0 0;">Dados sincronizados por perfil</p>
+                                <p class="subtitle" style="margin:2px 0 0;">Dados isolados por usuário e perfil</p>
                             </div>
                         </div>
                         <div class="form-row">
@@ -888,6 +936,58 @@
                         </div>
                         <div class="form-group"><label>Telefone</label><input type="text" class="form-control" id="configPhone" placeholder="(11) 99999-9999"></div>
                         <button class="btn btn-primary" onclick="saveUserProfileConfig()"><i class="fa-solid fa-check"></i> Salvar Perfil</button>
+                    </div>
+
+                    <div class="card">
+                        <h2><i class="fa-solid fa-shield-halved" style="color:var(--success); margin-right:8px;"></i>Segurança da Conta Firebase</h2>
+                        <div class="toggle-row" style="padding-top:4px;">
+                            <div class="toggle-row-text">
+                                <strong>Status da Verificação de E-mail</strong>
+                                <span id="configEmailVerifyDesc">Verificando status da conta...</span>
+                            </div>
+                            <span class="status-badge status-info" id="configEmailVerifyBadge">—</span>
+                        </div>
+                        <div class="form-group" style="margin-top:12px;">
+                            <label>Bloqueio automático por inatividade</label>
+                            <select class="form-control" id="prefAutoLock" onchange="savePreferences()">
+                                <option value="0">Desativado</option>
+                                <option value="5">Após 5 minutos sem uso</option>
+                                <option value="15" selected>Após 15 minutos sem uso</option>
+                                <option value="30">Após 30 minutos sem uso</option>
+                            </select>
+                        </div>
+
+                        <div id="changePasswordSection">
+                            <hr style="border:none; border-top:1px solid var(--border-color); margin:14px 0;">
+                            <h3 style="font-size:13.5px; margin-bottom:10px; color:var(--text-main);">Alterar Senha (Reautenticação Segura)</h3>
+                            <div class="form-group">
+                                <label>Senha atual</label>
+                                <div class="input-password-wrap">
+                                    <input type="password" class="form-control" id="secCurrentPwd" placeholder="Digite sua senha atual" autocomplete="current-password">
+                                    <button type="button" class="input-eye-btn" onclick="togglePasswordVisibility('secCurrentPwd', this)" title="Mostrar/ocultar"><i class="fa-regular fa-eye"></i></button>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Nova senha (mín. 8 caracteres)</label>
+                                    <div class="input-password-wrap">
+                                        <input type="password" class="form-control" id="secNewPwd" placeholder="Nova senha forte" autocomplete="new-password">
+                                        <button type="button" class="input-eye-btn" onclick="togglePasswordVisibility('secNewPwd', this)" title="Mostrar/ocultar"><i class="fa-regular fa-eye"></i></button>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label>Confirmar nova senha</label>
+                                    <div class="input-password-wrap">
+                                        <input type="password" class="form-control" id="secConfirmPwd" placeholder="Repita a nova senha" autocomplete="new-password">
+                                        <button type="button" class="input-eye-btn" onclick="togglePasswordVisibility('secConfirmPwd', this)" title="Mostrar/ocultar"><i class="fa-regular fa-eye"></i></button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="header-btn-group">
+                                <button class="btn btn-primary btn-sm" onclick="handleChangePassword()"><i class="fa-solid fa-key"></i> Atualizar Senha</button>
+                                <button class="btn btn-outline btn-sm" id="btnConfigResendVerify" onclick="resendEmailVerification()" style="display:none;"><i class="fa-solid fa-envelope"></i> Reenviar Verificação</button>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="card">
@@ -900,7 +1000,7 @@
                             </select>
                         </div>
                         <div class="toggle-row">
-                            <div class="toggle-row-text"><strong>Modo escuro</strong><span>Alternar entre tema Obsidian Dark e Clean Light</span></div>
+                            <div class="toggle-row-text"><strong>Modo escuro</strong><span>Alternar entre tema Aureon Obsidian e Porcelain Light</span></div>
                             <label class="switch"><input type="checkbox" id="prefDarkMode" checked onchange="toggleTheme(this.checked)"><span class="slider"></span></label>
                         </div>
                         <div class="toggle-row">
@@ -920,19 +1020,19 @@
                         <button class="btn btn-primary btn-sm" onclick="openProfileModal()" style="margin-top:12px;"><i class="fa-solid fa-plus"></i> Novo Perfil</button>
                     </div>
 
-                    <div class="card">
-                        <h2>Contas Bancárias &amp; Gestão de Dados</h2>
+                    <div class="card" style="grid-column: 1 / -1;">
+                        <h2>Contas Bancárias &amp; Backup dos Dados</h2>
                         <div id="configConnectedBanksList" style="margin-bottom:14px;"></div>
                         <div class="header-btn-group" style="margin-bottom:18px;">
                             <button class="btn btn-outline btn-sm" onclick="navigate('bancos', document.querySelector('[data-page=bancos]'))"><i class="fa-solid fa-building-columns"></i> Gerenciar no Open Finance</button>
                         </div>
                         <hr style="border:none; border-top:1px solid var(--border-color); margin:16px 0;">
-                        <h3 style="font-size:14px; margin-bottom:10px;">Backup &amp; Restauração</h3>
+                        <h3 style="font-size:14px; margin-bottom:10px;">Backup &amp; Restauração (Nuvem ou Local)</h3>
                         <div class="header-btn-group">
                             <button class="btn btn-outline btn-sm" onclick="exportBackupJSON()"><i class="fa-solid fa-download"></i> Exportar JSON</button>
                             <button class="btn btn-outline btn-sm" onclick="document.getElementById('importBackupInput').click()"><i class="fa-solid fa-upload"></i> Restaurar JSON</button>
                             <input type="file" id="importBackupInput" accept=".json" style="display:none;" onchange="importBackupJSON(event)">
-                            <button class="btn btn-outline btn-sm" onclick="resetDemoData()" style="color:var(--warning);"><i class="fa-solid fa-rotate-left"></i> Restaurar Dados Demo</button>
+                            <button class="btn btn-outline btn-sm" id="btnResetDemoData" onclick="resetDemoData()" style="color:var(--warning);"><i class="fa-solid fa-rotate-left"></i> Restaurar Dados Demo</button>
                         </div>
                     </div>
                 </div>
@@ -1315,41 +1415,129 @@
 </div>
 
 <!-- AUTH OVERLAY -->
-<div class="modal-overlay" id="authOverlay" style="display: flex; z-index: 2000;">
-    <div class="modal" style="max-width: 430px;">
-        <div style="text-align: center; margin-bottom: 22px;">
-            <div class="logo-mark" style="width:52px; height:52px; font-size:24px; margin:0 auto 12px;"><i class="fa-solid fa-infinity"></i></div>
-            <h1 style="margin-bottom: 4px; font-size:22px;">Nexus Wealth</h1>
-            <p class="subtitle">Plataforma Profissional de Renda &amp; Open Finance</p>
+<div class="modal-overlay" id="authOverlay" role="dialog" aria-modal="true" style="display: flex; z-index: 2000;">
+    <div class="modal auth-modal">
+        <div style="text-align: center; margin-bottom: 20px;">
+            <div class="logo-mark" style="width:56px; height:56px; margin:0 auto 12px; border-radius:16px;">
+                <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:34px; height:34px;">
+                    <defs>
+                        <linearGradient id="authPrism" x1="16" y1="50" x2="48" y2="12" gradientUnits="userSpaceOnUse">
+                            <stop offset="0%" stop-color="#38BDF8"/>
+                            <stop offset="50%" stop-color="#818CF8"/>
+                            <stop offset="100%" stop-color="#34D399"/>
+                        </linearGradient>
+                    </defs>
+                    <path d="M32 10L51 50H42.2L32 27.6L21.8 50H13L32 10Z" fill="url(#authPrism)"/>
+                    <path d="M23.5 40.5H40.5L37.4 46H26.6L23.5 40.5Z" fill="#FDE68A"/>
+                    <circle cx="32" cy="10.5" r="3" fill="#F8FAFC"/>
+                </svg>
+            </div>
+            <h1 style="margin-bottom: 4px; font-size:24px; letter-spacing:-0.6px;">Aureon</h1>
+            <p class="subtitle">Gestão Inteligente de Renda &amp; Patrimônio</p>
+            <div class="auth-security-pill"><i class="fa-solid fa-shield-halved"></i> Dados Isolados por Conta Firebase</div>
         </div>
 
         <button class="btn demo-btn" onclick="enterDemoMode()">
-            <i class="fa-solid fa-rocket"></i> Acessar Modo Demonstração (Dados Completos)
+            <i class="fa-solid fa-wand-magic-sparkles"></i> Explorar Modo Demonstração (Local)
         </button>
 
-        <div class="auth-divider">ou entre com sua conta na nuvem</div>
+        <div class="auth-divider">ou acesse sua conta privada</div>
 
         <div id="loginForm">
-            <div class="form-group"><label>E-mail</label><input type="email" class="form-control" id="loginEmail" placeholder="seu@email.com"></div>
-            <div class="form-group"><label>Senha</label><input type="password" class="form-control" id="loginPassword" placeholder="••••••••"></div>
-            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px;">
-                <input type="checkbox" id="rememberMe" checked style="accent-color: var(--accent); width: 16px; height: 16px;">
-                <label for="rememberMe" style="font-size: 13px; color: var(--text-sec); cursor: pointer;">Lembrar sessão</label>
+            <div class="form-group">
+                <label>E-mail</label>
+                <input type="email" class="form-control" id="loginEmail" placeholder="seu@email.com" autocomplete="email">
+            </div>
+            <div class="form-group">
+                <label>Senha</label>
+                <div class="input-password-wrap">
+                    <input type="password" class="form-control" id="loginPassword" placeholder="••••••••" autocomplete="current-password">
+                    <button type="button" class="input-eye-btn" onclick="togglePasswordVisibility('loginPassword', this)" title="Mostrar/ocultar senha"><i class="fa-regular fa-eye"></i></button>
+                </div>
+            </div>
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px;">
+                <label for="rememberMe" style="display:flex; align-items:center; gap:8px; font-size: 12.5px; color: var(--text-sec); cursor: pointer; margin:0;">
+                    <input type="checkbox" id="rememberMe" style="accent-color: var(--accent); width: 15px; height: 15px;">
+                    Manter conectado neste dispositivo
+                </label>
+                <a href="#" style="font-size:12.5px; color:var(--accent); text-decoration:none; font-weight:600;" onclick="showResetPassword(); return false;">Esqueci a senha</a>
             </div>
             <button class="btn btn-primary" style="width: 100%; justify-content: center;" onclick="handleLogin()"><i class="fa-solid fa-right-to-bracket"></i> Entrar com Firebase</button>
             <p style="text-align: center; margin-top: 14px; font-size: 13px; color: var(--text-sec);">
-                Não tem conta? <a href="#" style="color: var(--accent); text-decoration: none; font-weight:600;" onclick="showRegister(); return false;">Cadastre-se</a>
+                Não tem conta? <a href="#" style="color: var(--accent); text-decoration: none; font-weight:600;" onclick="showRegister(); return false;">Criar conta segura</a>
             </p>
         </div>
 
         <div id="registerForm" style="display: none;">
-            <div class="form-group"><label>Nome completo</label><input type="text" class="form-control" id="regName" placeholder="Seu nome"></div>
-            <div class="form-group"><label>E-mail</label><input type="email" class="form-control" id="regEmail" placeholder="seu@email.com"></div>
-            <div class="form-group"><label>Senha</label><input type="password" class="form-control" id="regPassword" placeholder="••••••••"></div>
-            <button class="btn btn-primary" style="width: 100%; justify-content: center;" onclick="handleRegister()"><i class="fa-solid fa-user-plus"></i> Criar Conta</button>
+            <div class="form-group">
+                <label>Nome completo</label>
+                <input type="text" class="form-control" id="regName" placeholder="Seu nome" autocomplete="name">
+            </div>
+            <div class="form-group">
+                <label>E-mail</label>
+                <input type="email" class="form-control" id="regEmail" placeholder="seu@email.com" autocomplete="email">
+            </div>
+            <div class="form-group">
+                <label>Senha (mínimo 8 caracteres)</label>
+                <div class="input-password-wrap">
+                    <input type="password" class="form-control" id="regPassword" placeholder="Mín. 8 caracteres, letras e números" autocomplete="new-password" oninput="updatePasswordStrengthUI(this.value)">
+                    <button type="button" class="input-eye-btn" onclick="togglePasswordVisibility('regPassword', this)" title="Mostrar/ocultar senha"><i class="fa-regular fa-eye"></i></button>
+                </div>
+                <div class="pwd-strength-wrap">
+                    <div class="pwd-strength-bars" id="pwdStrengthBars">
+                        <div class="pwd-strength-bar"></div>
+                        <div class="pwd-strength-bar"></div>
+                        <div class="pwd-strength-bar"></div>
+                        <div class="pwd-strength-bar"></div>
+                    </div>
+                    <div class="pwd-strength-text" id="pwdStrengthText">Use 8+ caracteres com maiúsculas, números e símbolos.</div>
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Confirmar senha</label>
+                <div class="input-password-wrap">
+                    <input type="password" class="form-control" id="regPasswordConfirm" placeholder="Repita sua senha" autocomplete="new-password">
+                    <button type="button" class="input-eye-btn" onclick="togglePasswordVisibility('regPasswordConfirm', this)" title="Mostrar/ocultar senha"><i class="fa-regular fa-eye"></i></button>
+                </div>
+            </div>
+            <button class="btn btn-primary" style="width: 100%; justify-content: center;" onclick="handleRegister()"><i class="fa-solid fa-user-shield"></i> Criar Conta Protegida</button>
             <p style="text-align: center; margin-top: 14px; font-size: 13px; color: var(--text-sec);">
                 Já tem conta? <a href="#" style="color: var(--accent); text-decoration: none; font-weight:600;" onclick="showLogin(); return false;">Fazer login</a>
             </p>
+        </div>
+
+        <div id="resetPasswordForm" style="display: none;">
+            <p class="subtitle" style="margin-bottom: 14px; line-height: 1.5;">Informe o e-mail da sua conta Firebase. Enviaremos um link seguro para redefinir sua senha.</p>
+            <div class="form-group">
+                <label>E-mail cadastrado</label>
+                <input type="email" class="form-control" id="resetEmail" placeholder="seu@email.com" autocomplete="email">
+            </div>
+            <button class="btn btn-primary" style="width: 100%; justify-content: center;" onclick="handlePasswordReset()"><i class="fa-solid fa-paper-plane"></i> Enviar Link de Redefinição</button>
+            <p style="text-align: center; margin-top: 14px; font-size: 13px; color: var(--text-sec);">
+                Lembrou a senha? <a href="#" style="color: var(--accent); text-decoration: none; font-weight:600;" onclick="showLogin(); return false;">Voltar ao login</a>
+            </p>
+        </div>
+    </div>
+</div>
+
+<!-- AUTO-LOCK / PRIVACY LOCK OVERLAY -->
+<div class="lock-screen-overlay" id="lockScreenOverlay" role="dialog" aria-modal="true">
+    <div class="lock-card">
+        <div class="logo-mark" style="width:54px; height:54px; margin:0 auto 14px; border-radius:16px;">
+            <i class="fa-solid fa-lock" style="color:var(--accent); font-size:22px;"></i>
+        </div>
+        <h2 style="margin-bottom:6px;">Sessão Bloqueada</h2>
+        <p class="subtitle" id="lockScreenDesc" style="margin-bottom:18px; line-height:1.5;">Seus valores foram ocultados por segurança.</p>
+        <div id="lockPasswordWrap" class="form-group" style="text-align:left; display:none;">
+            <label>Confirme sua senha para desbloquear</label>
+            <div class="input-password-wrap">
+                <input type="password" class="form-control" id="unlockPasswordInput" placeholder="••••••••" autocomplete="current-password">
+                <button type="button" class="input-eye-btn" onclick="togglePasswordVisibility('unlockPasswordInput', this)" title="Mostrar/ocultar"><i class="fa-regular fa-eye"></i></button>
+            </div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:10px;">
+            <button class="btn btn-primary" style="width:100%; justify-content:center;" onclick="unlockSession()"><i class="fa-solid fa-unlock-keyhole"></i> Desbloquear Aureon</button>
+            <button class="btn btn-outline btn-sm" style="width:100%; justify-content:center;" onclick="handleLogout()"><i class="fa-solid fa-right-from-bracket"></i> Encerrar Sessão</button>
         </div>
     </div>
 </div>

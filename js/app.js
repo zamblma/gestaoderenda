@@ -1,5 +1,5 @@
 /* ============================================================
-   NEXUS WEALTH — Gestão Profissional de Renda & Open Finance
+   AUREON — Gestão Inteligente de Renda & Patrimônio
    ============================================================ */
 
 /* ---------- FIREBASE CONFIG ---------- */
@@ -28,9 +28,12 @@ try {
 const renderedPages = {};
 const chartInstances = {};
 let currentUser = null;
-let isDemoMode = localStorage.getItem('nexusDemoMode') === 'true';
+let isDemoMode = localStorage.getItem('aureonDemoMode') === 'true' || localStorage.getItem('nexusDemoMode') === 'true';
 let profiles = [];
-let currentProfileId = localStorage.getItem('nexusProfileId') || 'default';
+let currentProfileId = localStorage.getItem('aureonProfileId') || localStorage.getItem('nexusProfileId') || 'default';
+let isSessionLocked = false;
+let inactivityTimer = null;
+let sessionApiSecret = '';
 
 const _now = new Date();
 let selectedYear = _now.getFullYear();
@@ -49,7 +52,12 @@ let marketRates = {
     btc: 512000
 };
 
-let userPrefs = JSON.parse(localStorage.getItem('nexusPrefs') || '{"currency":"BRL","theme":"dark","privacy":false,"budgetAlerts":true}');
+let userPrefs = JSON.parse(
+    localStorage.getItem('aureonPrefs') ||
+    localStorage.getItem('nexusPrefs') ||
+    '{"currency":"BRL","theme":"dark","privacy":false,"budgetAlerts":true,"autoLockMinutes":15}'
+);
+if (typeof userPrefs.autoLockMinutes === 'undefined') userPrefs.autoLockMinutes = 15;
 
 const BANK_BRANDS = {
     'Nubank': { abbr: 'NU', color: '#8A05BE', gradient: 'linear-gradient(135deg, #8A05BE, #530082)' },
@@ -147,9 +155,70 @@ function showToast(message, type = 'info') {
 }
 
 /* ---------- THEME, PRIVACY, SIDEBAR & PERIOD ---------- */
+function animateMoneyValue(el, targetValue, duration = 460) {
+    if (!el) return;
+    const target = parseFloat(targetValue) || 0;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || document.body.classList.contains('privacy-mode')) {
+        el.textContent = formatMoney(target);
+        return;
+    }
+    const startVal = parseFloat(el.dataset.animVal || '0') || 0;
+    el.dataset.animVal = String(target);
+    if (Math.abs(target - startVal) < 0.01) {
+        el.textContent = formatMoney(target);
+        return;
+    }
+    const startTime = performance.now();
+    function step(now) {
+        const t = Math.min(1, (now - startTime) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        el.textContent = formatMoney(startVal + (target - startVal) * eased);
+        if (t < 1) requestAnimationFrame(step);
+        else el.textContent = formatMoney(target);
+    }
+    requestAnimationFrame(step);
+}
+
+function getChartTooltipOptions() {
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    return {
+        backgroundColor: isLight ? 'rgba(15, 23, 42, 0.92)' : 'rgba(9, 14, 28, 0.94)',
+        titleColor: '#F8FAFC',
+        bodyColor: '#CBD5E1',
+        borderColor: 'rgba(56, 189, 248, 0.35)',
+        borderWidth: 1,
+        padding: 11,
+        cornerRadius: 10,
+        callbacks: {
+            label: ctx => {
+                const raw = typeof ctx.parsed === 'object' ? (ctx.parsed.y ?? ctx.parsed) : ctx.parsed;
+                const val = typeof raw === 'number' ? raw : Number(ctx.raw || 0);
+                return ` ${ctx.dataset.label || ctx.label || ''}: ${formatMoney(val)}`;
+            }
+        }
+    };
+}
+
+function createAreaGradient(canvasEl, colorTop, colorBottom) {
+    if (!canvasEl) return colorTop;
+    const ctx = canvasEl.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 0, canvasEl.parentElement?.clientHeight || 240);
+    grad.addColorStop(0, colorTop);
+    grad.addColorStop(1, colorBottom);
+    return grad;
+}
+
+function persistPrefs() {
+    localStorage.setItem('aureonPrefs', JSON.stringify(userPrefs));
+}
+
 function applyPreferencesUI() {
     const theme = userPrefs.theme || 'dark';
     document.documentElement.setAttribute('data-theme', theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', theme === 'dark' ? '#050811' : '#F3F6FB');
+
     const themeIcon = document.getElementById('themeToggleIcon');
     if (themeIcon) themeIcon.className = theme === 'dark' ? 'fa-solid fa-moon' : 'fa-solid fa-sun';
     const prefDark = document.getElementById('prefDarkMode');
@@ -163,6 +232,9 @@ function applyPreferencesUI() {
 
     const prefAlerts = document.getElementById('prefBudgetAlerts');
     if (prefAlerts) prefAlerts.checked = userPrefs.budgetAlerts !== false;
+
+    const prefAutoLock = document.getElementById('prefAutoLock');
+    if (prefAutoLock) prefAutoLock.value = String(userPrefs.autoLockMinutes ?? 15);
 
     if (userPrefs.privacy) {
         document.body.classList.add('privacy-mode');
@@ -179,7 +251,7 @@ function toggleTheme(forceDark) {
     const current = document.documentElement.getAttribute('data-theme') || 'dark';
     const next = typeof forceDark === 'boolean' ? (forceDark ? 'dark' : 'light') : (current === 'dark' ? 'light' : 'dark');
     userPrefs.theme = next;
-    localStorage.setItem('nexusPrefs', JSON.stringify(userPrefs));
+    persistPrefs();
     applyPreferencesUI();
     invalidateAndRefreshCurrent();
 }
@@ -187,7 +259,7 @@ function toggleTheme(forceDark) {
 function togglePrivacyMode() {
     const active = document.body.classList.toggle('privacy-mode');
     userPrefs.privacy = active;
-    localStorage.setItem('nexusPrefs', JSON.stringify(userPrefs));
+    persistPrefs();
     applyPreferencesUI();
     showToast(active ? 'Modo privacidade ativado (valores ocultos).' : 'Valores financeiros visíveis.', 'info');
 }
@@ -196,11 +268,14 @@ function savePreferences() {
     const cur = document.getElementById('prefCurrency')?.value || 'BRL';
     const priv = document.getElementById('prefPrivacyDefault')?.checked || false;
     const alerts = document.getElementById('prefBudgetAlerts')?.checked ?? true;
+    const autoLock = parseInt(document.getElementById('prefAutoLock')?.value ?? '15', 10);
     userPrefs.currency = cur;
     userPrefs.privacy = priv;
     userPrefs.budgetAlerts = alerts;
-    localStorage.setItem('nexusPrefs', JSON.stringify(userPrefs));
+    userPrefs.autoLockMinutes = isNaN(autoLock) ? 15 : autoLock;
+    persistPrefs();
     applyPreferencesUI();
+    resetInactivityTimer();
     invalidateAndRefreshCurrent();
     showToast('Preferências atualizadas.', 'success');
 }
@@ -439,12 +514,13 @@ function buildDefaultDemoDataset() {
 }
 
 function getLocalStoreKey(pid) {
-    return 'nexus_local_store_' + (pid || currentProfileId || 'default');
+    return 'aureon_demo_store_' + (pid || currentProfileId || 'default');
 }
 
 function getLocalDataset(pid) {
     const key = getLocalStoreKey(pid);
-    const raw = localStorage.getItem(key);
+    const legacyKey = 'nexus_local_store_' + (pid || currentProfileId || 'default');
+    const raw = localStorage.getItem(key) || localStorage.getItem(legacyKey);
     if (raw) {
         try { return JSON.parse(raw); } catch (e) { /* reseed */ }
     }
@@ -461,33 +537,140 @@ function shouldUseLocalOnly() {
     return isDemoMode || !currentUser || !db;
 }
 
-/* ---------- AUTHENTICATION ---------- */
+/* ---------- SECURITY HELPERS & AUTHENTICATION ---------- */
+function togglePasswordVisibility(inputId, btn) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    const showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    const icon = btn?.querySelector('i');
+    if (icon) icon.className = showing ? 'fa-regular fa-eye' : 'fa-regular fa-eye-slash';
+}
+
+function evaluatePasswordStrength(pwd) {
+    const val = String(pwd || '');
+    let score = 0;
+    if (val.length >= 8) score++;
+    if (/[a-z]/.test(val) && /[A-Z]/.test(val)) score++;
+    if (/\d/.test(val)) score++;
+    if (/[^A-Za-z0-9]/.test(val) || val.length >= 12) score++;
+    const labels = [
+        { text: 'Muito fraca — mínimo 8 caracteres.', color: 'var(--error)' },
+        { text: 'Fraca — adicione maiúsculas e números.', color: 'var(--error)' },
+        { text: 'Razoável — inclua símbolos para ficar forte.', color: 'var(--warning)' },
+        { text: 'Boa senha — proteção adequada.', color: 'var(--accent)' },
+        { text: 'Senha excelente e forte!', color: 'var(--success)' }
+    ];
+    return { score, ...labels[score] };
+}
+
+function updatePasswordStrengthUI(pwd) {
+    const bars = document.querySelectorAll('#pwdStrengthBars .pwd-strength-bar');
+    const textEl = document.getElementById('pwdStrengthText');
+    if (!bars.length || !textEl) return;
+    if (!pwd) {
+        bars.forEach(b => { b.style.background = 'var(--border-color)'; });
+        textEl.textContent = 'Use 8+ caracteres com maiúsculas, números e símbolos.';
+        textEl.style.color = 'var(--text-muted)';
+        return;
+    }
+    const res = evaluatePasswordStrength(pwd);
+    bars.forEach((b, idx) => {
+        b.style.background = idx < res.score ? res.color : 'var(--border-color)';
+    });
+    textEl.textContent = res.text;
+    textEl.style.color = res.color;
+}
+
+function translateFirebaseError(err) {
+    const code = err?.code || '';
+    const map = {
+        'auth/invalid-credential': 'E-mail ou senha incorretos.',
+        'auth/wrong-password': 'Senha incorreta.',
+        'auth/user-not-found': 'Conta não encontrada para este e-mail.',
+        'auth/email-already-in-use': 'Este e-mail já está cadastrado.',
+        'auth/weak-password': 'A senha precisa ser mais forte (mínimo 8 caracteres).',
+        'auth/invalid-email': 'Informe um endereço de e-mail válido.',
+        'auth/too-many-requests': 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
+        'auth/network-request-failed': 'Sem conexão com a internet.',
+        'permission-denied': 'Acesso negado pelas regras de segurança do Firebase. Verifique se seu e-mail está verificado e autorizado.'
+    };
+    return map[code] || err?.message || 'Erro inesperado na autenticação.';
+}
+
+function clearSensitiveUI() {
+    Object.keys(chartInstances).forEach(destroyChart);
+    ['recentTransactionsBody', 'incomeTableBody', 'expenseTableBody', 'investmentsTableBody', 'debtsTableBody', 'dreTableBody', 'budgetsContainer', 'goalsContainer', 'connectedBanksGrid', 'dashboardBanksStrip'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = '';
+    });
+    ['execNetWorth', 'kpiSaldoVal', 'kpiReceitaVal', 'kpiDespesaVal', 'kpiEconomiaVal'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) { el.textContent = 'R$ 0,00'; el.dataset.animVal = '0'; }
+    });
+    const banner = document.getElementById('emailVerifyBanner');
+    if (banner) banner.classList.remove('visible');
+    sessionApiSecret = '';
+    for (const k in renderedPages) delete renderedPages[k];
+}
+
 function showLogin() {
     document.getElementById('loginForm').style.display = 'block';
     document.getElementById('registerForm').style.display = 'none';
+    const resetForm = document.getElementById('resetPasswordForm');
+    if (resetForm) resetForm.style.display = 'none';
 }
 
 function showRegister() {
     document.getElementById('loginForm').style.display = 'none';
     document.getElementById('registerForm').style.display = 'block';
+    const resetForm = document.getElementById('resetPasswordForm');
+    if (resetForm) resetForm.style.display = 'none';
+}
+
+function showResetPassword() {
+    document.getElementById('loginForm').style.display = 'none';
+    document.getElementById('registerForm').style.display = 'none';
+    const resetForm = document.getElementById('resetPasswordForm');
+    if (resetForm) resetForm.style.display = 'block';
+    const loginEmail = document.getElementById('loginEmail')?.value.trim();
+    const resetEmail = document.getElementById('resetEmail');
+    if (resetEmail && loginEmail) resetEmail.value = loginEmail;
+}
+
+function handlePasswordReset() {
+    if (!auth) { showToast('Firebase indisponível no momento.', 'warning'); return; }
+    const email = document.getElementById('resetEmail')?.value.trim();
+    if (!email) { showToast('Informe o e-mail da sua conta.', 'warning'); return; }
+    auth.sendPasswordResetEmail(email)
+        .then(() => {
+            showToast('Se o e-mail estiver cadastrado, enviamos um link de redefinição!', 'success');
+            showLogin();
+        })
+        .catch(err => showToast(translateFirebaseError(err), 'error'));
 }
 
 function enterDemoMode() {
     isDemoMode = true;
-    localStorage.setItem('nexusDemoMode', 'true');
+    localStorage.setItem('aureonDemoMode', 'true');
+    localStorage.removeItem('nexusDemoMode');
     currentUser = {
         uid: 'demo_user',
         displayName: 'Alexandre Ferreira',
-        email: 'alexandre@nexuswealth.com.br',
+        email: 'alexandre@aureon.app',
+        emailVerified: true,
         isDemo: true
     };
+    document.body.classList.remove('app-locked');
     document.getElementById('authOverlay').style.display = 'none';
     updateUserBadges();
+    updateSecurityUI();
     loadProfiles();
     loadAllData();
     setupSearch();
     setupNotifications();
-    showToast('Modo Demonstração ativo com dados profissionais e Open Finance!', 'success');
+    resetInactivityTimer();
+    showToast('Modo Demonstração ativo no Aureon (dados locais).', 'success');
 }
 
 function handleLogin() {
@@ -498,11 +681,15 @@ function handleLogin() {
     if (!email || !password) { showToast('Preencha e-mail e senha.', 'warning'); return; }
 
     isDemoMode = false;
-    localStorage.setItem('nexusDemoMode', 'false');
+    localStorage.setItem('aureonDemoMode', 'false');
+    localStorage.removeItem('nexusDemoMode');
     const persistence = remember ? firebase.auth.Auth.Persistence.LOCAL : firebase.auth.Auth.Persistence.SESSION;
     auth.setPersistence(persistence)
         .then(() => auth.signInWithEmailAndPassword(email, password))
-        .catch(err => showToast('Erro no login: ' + err.message, 'error'));
+        .then(() => {
+            document.getElementById('loginPassword').value = '';
+        })
+        .catch(err => showToast(translateFirebaseError(err), 'error'));
 }
 
 function handleRegister() {
@@ -510,23 +697,49 @@ function handleRegister() {
     const name = document.getElementById('regName').value.trim();
     const email = document.getElementById('regEmail').value.trim();
     const password = document.getElementById('regPassword').value;
+    const confirmPwd = document.getElementById('regPasswordConfirm')?.value ?? password;
+
     if (!name || !email || !password) { showToast('Preencha todos os campos.', 'warning'); return; }
+    if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+        showToast('A senha deve ter no mínimo 8 caracteres, incluindo letras e números.', 'warning');
+        return;
+    }
+    if (password !== confirmPwd) {
+        showToast('As senhas digitadas não conferem.', 'warning');
+        return;
+    }
 
     isDemoMode = false;
-    localStorage.setItem('nexusDemoMode', 'false');
+    localStorage.setItem('aureonDemoMode', 'false');
+    localStorage.removeItem('nexusDemoMode');
+
     auth.createUserWithEmailAndPassword(email, password)
-        .then(result => result.user.updateProfile({ displayName: name }))
-        .then(async () => {
-            await criarPerfilPadrao();
-            showToast('Conta criada com sucesso!', 'success');
+        .then(async result => {
+            currentUser = result.user;
+            await result.user.updateProfile({ displayName: name });
+            await criarPerfilPadrao(result.user.uid);
+            result.user.sendEmailVerification().catch(() => {});
+            document.getElementById('regPassword').value = '';
+            const cEl = document.getElementById('regPasswordConfirm');
+            if (cEl) cEl.value = '';
+            showToast('Conta criada! Enviamos um link de verificação para seu e-mail.', 'success');
         })
-        .catch(err => showToast('Erro ao cadastrar: ' + err.message, 'error'));
+        .catch(err => showToast(translateFirebaseError(err), 'error'));
 }
 
 function handleLogout() {
+    const lockOverlay = document.getElementById('lockScreenOverlay');
+    if (lockOverlay) lockOverlay.classList.remove('open');
+    isSessionLocked = false;
+    clearTimeout(inactivityTimer);
+
+    clearSensitiveUI();
+    document.body.classList.add('app-locked');
+
     if (isDemoMode) {
         isDemoMode = false;
-        localStorage.setItem('nexusDemoMode', 'false');
+        localStorage.setItem('aureonDemoMode', 'false');
+        localStorage.removeItem('nexusDemoMode');
         currentUser = null;
         document.getElementById('authOverlay').style.display = 'flex';
         showLogin();
@@ -535,10 +748,167 @@ function handleLogout() {
     if (auth) auth.signOut();
 }
 
+function resendEmailVerification() {
+    if (!auth || !auth.currentUser) return;
+    auth.currentUser.sendEmailVerification()
+        .then(() => showToast('E-mail de verificação reenviado! Confira sua caixa de entrada e spam.', 'success'))
+        .catch(err => showToast(translateFirebaseError(err), 'error'));
+}
+
+async function refreshEmailVerificationStatus() {
+    if (!auth || !auth.currentUser) return;
+    try {
+        await auth.currentUser.reload();
+        currentUser = auth.currentUser;
+        updateSecurityUI();
+        if (currentUser.emailVerified) {
+            showToast('E-mail verificado com sucesso! Conta protegida.', 'success');
+        } else {
+            showToast('E-mail ainda não confirmado. Clique no link enviado na sua caixa de entrada.', 'warning');
+        }
+    } catch (err) {
+        showToast(translateFirebaseError(err), 'error');
+    }
+}
+
+async function handleChangePassword() {
+    if (shouldUseLocalOnly() || !auth || !auth.currentUser) {
+        showToast('Disponível apenas para contas conectadas ao Firebase.', 'info');
+        return;
+    }
+    const currentPwd = document.getElementById('secCurrentPwd')?.value || '';
+    const newPwd = document.getElementById('secNewPwd')?.value || '';
+    const confirmPwd = document.getElementById('secConfirmPwd')?.value || '';
+
+    if (!currentPwd || !newPwd || !confirmPwd) {
+        showToast('Preencha a senha atual, a nova senha e a confirmação.', 'warning');
+        return;
+    }
+    if (newPwd.length < 8 || !/[A-Za-z]/.test(newPwd) || !/\d/.test(newPwd)) {
+        showToast('A nova senha deve ter no mínimo 8 caracteres com letras e números.', 'warning');
+        return;
+    }
+    if (newPwd !== confirmPwd) {
+        showToast('A confirmação da nova senha não confere.', 'warning');
+        return;
+    }
+
+    try {
+        const cred = firebase.auth.EmailAuthProvider.credential(auth.currentUser.email, currentPwd);
+        await auth.currentUser.reauthenticateWithCredential(cred);
+        await auth.currentUser.updatePassword(newPwd);
+        document.getElementById('secCurrentPwd').value = '';
+        document.getElementById('secNewPwd').value = '';
+        document.getElementById('secConfirmPwd').value = '';
+        showToast('Senha atualizada com segurança!', 'success');
+    } catch (err) {
+        showToast(translateFirebaseError(err), 'error');
+    }
+}
+
+/* ---------- AUTO-LOCK / SESSION PRIVACY SHIELD ---------- */
+function lockSessionManual(reasonText) {
+    if (!currentUser || isSessionLocked) return;
+    isSessionLocked = true;
+    document.body.classList.add('app-locked');
+    const overlay = document.getElementById('lockScreenOverlay');
+    const pwdWrap = document.getElementById('lockPasswordWrap');
+    const desc = document.getElementById('lockScreenDesc');
+    const pwdInput = document.getElementById('unlockPasswordInput');
+
+    if (pwdInput) pwdInput.value = '';
+    if (pwdWrap) pwdWrap.style.display = (!isDemoMode && auth && auth.currentUser) ? 'block' : 'none';
+    if (desc) {
+        desc.textContent = reasonText || ((!isDemoMode && auth && auth.currentUser)
+            ? 'Sessão protegida. Confirme sua senha Firebase para voltar aos seus dados.'
+            : 'Tela bloqueada no Modo Demonstração. Clique abaixo para continuar.');
+    }
+    if (overlay) overlay.classList.add('open');
+}
+
+async function unlockSession() {
+    if (!isSessionLocked) return;
+    if (!isDemoMode && auth && auth.currentUser) {
+        const pwd = document.getElementById('unlockPasswordInput')?.value || '';
+        if (!pwd) { showToast('Digite sua senha para desbloquear.', 'warning'); return; }
+        try {
+            const cred = firebase.auth.EmailAuthProvider.credential(auth.currentUser.email, pwd);
+            await auth.currentUser.reauthenticateWithCredential(cred);
+            document.getElementById('unlockPasswordInput').value = '';
+        } catch (err) {
+            showToast(translateFirebaseError(err), 'error');
+            return;
+        }
+    }
+    isSessionLocked = false;
+    document.body.classList.remove('app-locked');
+    const overlay = document.getElementById('lockScreenOverlay');
+    if (overlay) overlay.classList.remove('open');
+    resetInactivityTimer();
+    showToast('Sessão desbloqueada.', 'success');
+}
+
+function resetInactivityTimer() {
+    clearTimeout(inactivityTimer);
+    const mins = parseInt(userPrefs.autoLockMinutes ?? 15, 10);
+    if (!currentUser || isSessionLocked || !mins || mins <= 0) return;
+    inactivityTimer = setTimeout(() => {
+        lockSessionManual(`Sessão bloqueada automaticamente após ${mins} minutos de inatividade.`);
+    }, mins * 60 * 1000);
+}
+
+let inactivityBound = false;
+function setupInactivityAutoLock() {
+    if (inactivityBound) return;
+    inactivityBound = true;
+    ['mousemove', 'keydown', 'click', 'touchstart'].forEach(evt => {
+        document.addEventListener(evt, () => {
+            if (currentUser && !isSessionLocked) resetInactivityTimer();
+        }, { passive: true });
+    });
+}
+
+function updateSecurityUI() {
+    const banner = document.getElementById('emailVerifyBanner');
+    const verifyBadge = document.getElementById('configEmailVerifyBadge');
+    const verifyDesc = document.getElementById('configEmailVerifyDesc');
+    const resendBtn = document.getElementById('btnConfigResendVerify');
+    const pwdSec = document.getElementById('changePasswordSection');
+    const resetDemoBtn = document.getElementById('btnResetDemoData');
+    const sbTitle = document.getElementById('sidebarSecurityTitle');
+
+    if (isDemoMode || !currentUser || currentUser.isDemo) {
+        if (banner) banner.classList.remove('visible');
+        if (verifyBadge) { verifyBadge.className = 'status-badge status-warning'; verifyBadge.textContent = 'Modo Demo'; }
+        if (verifyDesc) verifyDesc.textContent = 'Dados armazenados localmente apenas neste navegador.';
+        if (resendBtn) resendBtn.style.display = 'none';
+        if (pwdSec) pwdSec.style.display = 'none';
+        if (resetDemoBtn) resetDemoBtn.style.display = 'inline-flex';
+        if (sbTitle) sbTitle.textContent = 'Modo Demo Local';
+        return;
+    }
+
+    if (pwdSec) pwdSec.style.display = 'block';
+    if (resetDemoBtn) resetDemoBtn.style.display = 'none';
+    if (sbTitle) sbTitle.textContent = 'Nuvem Firebase TLS';
+
+    if (currentUser.emailVerified) {
+        if (banner) banner.classList.remove('visible');
+        if (verifyBadge) { verifyBadge.className = 'status-badge status-success'; verifyBadge.textContent = 'Verificado'; }
+        if (verifyDesc) verifyDesc.textContent = 'E-mail confirmado e protegido no Firebase Auth.';
+        if (resendBtn) resendBtn.style.display = 'none';
+    } else {
+        if (banner) banner.classList.add('visible');
+        if (verifyBadge) { verifyBadge.className = 'status-badge status-warning'; verifyBadge.textContent = 'Pendente'; }
+        if (verifyDesc) verifyDesc.textContent = 'Confirme seu e-mail para proteger sua conta.';
+        if (resendBtn) resendBtn.style.display = 'inline-flex';
+    }
+}
+
 function updateUserBadges() {
     if (!currentUser) return;
     const name = currentUser.displayName || 'Usuário';
-    const initials = name.split(' ').filter(Boolean).map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'NW';
+    const initials = name.split(' ').filter(Boolean).map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'AU';
     const topAv = document.getElementById('topbarAvatar');
     const cfgAv = document.getElementById('configAvatar');
     const cfgName = document.getElementById('configName');
@@ -557,6 +927,7 @@ function checkAuth() {
         return;
     }
     if (!auth) {
+        document.body.classList.add('app-locked');
         document.getElementById('authOverlay').style.display = 'flex';
         return;
     }
@@ -564,14 +935,19 @@ function checkAuth() {
         if (isDemoMode) return;
         if (user) {
             currentUser = user;
+            document.body.classList.remove('app-locked');
             document.getElementById('authOverlay').style.display = 'none';
             updateUserBadges();
+            updateSecurityUI();
             await loadProfiles();
             await loadAllData();
             setupSearch();
             setupNotifications();
+            resetInactivityTimer();
         } else {
             currentUser = null;
+            clearSensitiveUI();
+            document.body.classList.add('app-locked');
             document.getElementById('authOverlay').style.display = 'flex';
             showLogin();
         }
@@ -579,29 +955,31 @@ function checkAuth() {
 }
 
 /* ---------- PROFILE SYSTEM ---------- */
-async function criarPerfilPadrao() {
+async function criarPerfilPadrao(explicitUid) {
     if (shouldUseLocalOnly()) {
         const localProfs = [{ id: 'default', nome: 'Pessoal', tipo: 'Pessoal' }, { id: 'pj', nome: 'Empresa PJ', tipo: 'PJ' }];
-        localStorage.setItem('nexus_local_profiles', JSON.stringify(localProfs));
+        localStorage.setItem('aureon_local_profiles', JSON.stringify(localProfs));
         currentProfileId = 'default';
-        localStorage.setItem('nexusProfileId', 'default');
+        localStorage.setItem('aureonProfileId', 'default');
         return;
     }
-    const ref = db.collection('users').doc(currentUser.uid).collection('profiles');
+    const uid = explicitUid || currentUser?.uid;
+    if (!uid) return;
+    const ref = db.collection('users').doc(uid).collection('profiles');
     const snap = await ref.get();
     if (snap.empty) {
         await ref.doc('default').set({ nome: 'Pessoal', tipo: 'Pessoal', createdAt: firebase.firestore.FieldValue.serverTimestamp() });
     }
     currentProfileId = 'default';
-    localStorage.setItem('nexusProfileId', 'default');
+    localStorage.setItem('aureonProfileId', 'default');
 }
 
 async function loadProfiles() {
     if (shouldUseLocalOnly()) {
-        let raw = localStorage.getItem('nexus_local_profiles');
+        let raw = localStorage.getItem('aureon_local_profiles') || localStorage.getItem('nexus_local_profiles');
         if (!raw) {
             await criarPerfilPadrao();
-            raw = localStorage.getItem('nexus_local_profiles');
+            raw = localStorage.getItem('aureon_local_profiles');
         }
         profiles = JSON.parse(raw || '[{"id":"default","nome":"Pessoal","tipo":"Pessoal"}]');
     } else {
@@ -610,17 +988,18 @@ async function loadProfiles() {
             const snap = await ref.get();
             profiles = snap.docs.map(d => ({ id: d.id, ...d.data() }));
             if (profiles.length === 0) {
-                await criarPerfilPadrao();
+                await criarPerfilPadrao(currentUser.uid);
                 return loadProfiles();
             }
         } catch (e) {
+            showToast(translateFirebaseError(e), 'error');
             profiles = [{ id: 'default', nome: 'Pessoal', tipo: 'Pessoal' }];
         }
     }
 
     if (!profiles.find(p => p.id === currentProfileId)) {
         currentProfileId = profiles[0].id;
-        localStorage.setItem('nexusProfileId', currentProfileId);
+        localStorage.setItem('aureonProfileId', currentProfileId);
     }
     renderProfileUI();
 }
@@ -660,7 +1039,7 @@ document.addEventListener('click', function (e) {
 
 function switchProfile(profileId) {
     currentProfileId = profileId;
-    localStorage.setItem('nexusProfileId', profileId);
+    localStorage.setItem('aureonProfileId', profileId);
     const dd = document.getElementById('profileDropdown');
     if (dd) dd.style.display = 'none';
     renderProfileUI();
@@ -668,7 +1047,7 @@ function switchProfile(profileId) {
     showToast('Perfil alternado com sucesso.', 'info');
 }
 
-/* ---------- HYBRID DATA LAYER (Firestore + LocalStorage fallback) ---------- */
+/* ---------- HYBRID DATA LAYER (Firestore isolado por UID / Demo Local) ---------- */
 function getUserRef() {
     if (shouldUseLocalOnly()) return null;
     return db.collection('users').doc(currentUser.uid).collection('profiles').doc(currentProfileId);
@@ -683,8 +1062,9 @@ async function fetchCollection(colName) {
         const snap = await ref.collection(colName).get();
         return snap.docs.map(d => ({ id: d.id, ...d.data() }));
     } catch (e) {
-        console.warn(`Fallback local para ${colName}:`, e.message);
-        return getLocalDataset()[colName] || [];
+        console.error(`Erro ao ler ${colName} no Firestore:`, e);
+        showToast(translateFirebaseError(e), 'error');
+        return [];
     }
 }
 
@@ -717,13 +1097,9 @@ async function upsertDoc(colName, payload) {
             return docRef.id;
         }
     } catch (e) {
-        console.warn(`Gravando ${colName} localmente (fallback):`, e.message);
-        const ds = getLocalDataset();
-        if (!ds[colName]) ds[colName] = [];
-        payload.id = payload.id || (colName.slice(0, 3) + '_' + Date.now());
-        ds[colName].unshift(payload);
-        saveLocalDataset(ds);
-        return payload.id;
+        console.error(`Erro ao gravar ${colName} no Firestore:`, e);
+        showToast(translateFirebaseError(e), 'error');
+        throw e;
     }
 }
 
@@ -738,9 +1114,9 @@ async function removeDoc(colName, id) {
         const ref = getUserRef();
         await ref.collection(colName).doc(id).delete();
     } catch (e) {
-        const ds = getLocalDataset();
-        ds[colName] = (ds[colName] || []).filter(item => item.id !== id);
-        saveLocalDataset(ds);
+        console.error(`Erro ao excluir ${colName}/${id} no Firestore:`, e);
+        showToast(translateFirebaseError(e), 'error');
+        throw e;
     }
 }
 
@@ -867,7 +1243,7 @@ async function renderDashboard() {
     const scorePct = Math.round((score / 1000) * 100);
     const scoreLabel = score >= 800 ? 'Excelente' : score >= 650 ? 'Saudável' : score >= 500 ? 'Moderado' : 'Atenção';
 
-    document.getElementById('execNetWorth').textContent = formatMoney(netWorth);
+    animateMoneyValue(document.getElementById('execNetWorth'), netWorth);
     document.getElementById('execNetWorthBreakdown').textContent = `Bancos ${formatMoney(bankTotal)} + Investimentos ${formatMoney(invTotal)} − Dívidas ${formatMoney(debtTotal)}`;
     document.getElementById('execFirePct').textContent = fireCoverage.toFixed(1) + '%';
     document.getElementById('execFireBar').style.width = Math.min(100, fireCoverage).toFixed(1) + '%';
@@ -878,13 +1254,13 @@ async function renderDashboard() {
     document.getElementById('execScoreLabel').textContent = scoreLabel;
     document.getElementById('execScoreCircle').style.setProperty('--score-pct', scorePct + '%');
 
-    document.getElementById('kpiSaldoVal').textContent = formatMoney(bankTotal);
+    animateMoneyValue(document.getElementById('kpiSaldoVal'), bankTotal);
     document.getElementById('kpiSaldoTrend').innerHTML = `<i class="fa-solid fa-building-columns" style="color:var(--accent);"></i> ${banks.length} instituições conectadas`;
-    document.getElementById('kpiReceitaVal').textContent = formatMoney(totalIncome);
+    animateMoneyValue(document.getElementById('kpiReceitaVal'), totalIncome);
     document.getElementById('kpiReceitaTrend').innerHTML = `<i class="fa-solid fa-arrow-up"></i> Passiva: <span class="sensitive-val">${formatMoney(passiveTxIncome)}</span>`;
-    document.getElementById('kpiDespesaVal').textContent = formatMoney(totalExpense);
+    animateMoneyValue(document.getElementById('kpiDespesaVal'), totalExpense);
     document.getElementById('kpiDespesaTrend').innerHTML = `<i class="fa-solid fa-arrow-down"></i> ${monthConfirmed.filter(t => t.tipo === 'despesa').length} lançamentos no mês`;
-    document.getElementById('kpiEconomiaVal').textContent = formatMoney(cashGen);
+    animateMoneyValue(document.getElementById('kpiEconomiaVal'), cashGen);
     document.getElementById('kpiEconomiaTrend').innerHTML = `<span class="${savingsRate >= 0 ? 'trend-up' : 'trend-down'}">${savingsRate.toFixed(1)}% taxa de poupança</span>`;
 
     const sbStatus = document.getElementById('sidebarSyncStatus');
@@ -953,19 +1329,41 @@ async function renderDashboard() {
         expenseByMonth.push(ms.filter(t => t.tipo === 'despesa').reduce((s, t) => s + (parseFloat(t.valor) || 0), 0));
     }
 
-    chartInstances['cashFlowChart'] = new Chart(document.getElementById('cashFlowChart'), {
+    const cashFlowCanvas = document.getElementById('cashFlowChart');
+    chartInstances['cashFlowChart'] = new Chart(cashFlowCanvas, {
         type: 'line',
         data: {
             labels: months,
             datasets: [
-                { label: 'Receitas', data: incomeByMonth, borderColor: '#10B981', backgroundColor: 'rgba(16,185,129,0.12)', tension: 0.35, fill: true, borderWidth: 2.5 },
-                { label: 'Despesas', data: expenseByMonth, borderColor: '#F43F5E', backgroundColor: 'rgba(244,63,94,0.10)', tension: 0.35, fill: true, borderWidth: 2.5 }
+                {
+                    label: 'Receitas',
+                    data: incomeByMonth,
+                    borderColor: '#10B981',
+                    backgroundColor: createAreaGradient(cashFlowCanvas, 'rgba(16, 185, 129, 0.28)', 'rgba(16, 185, 129, 0.0)'),
+                    tension: 0.38,
+                    fill: true,
+                    borderWidth: 2.5,
+                    pointRadius: 3,
+                    pointHoverRadius: 6
+                },
+                {
+                    label: 'Despesas',
+                    data: expenseByMonth,
+                    borderColor: '#F43F5E',
+                    backgroundColor: createAreaGradient(cashFlowCanvas, 'rgba(244, 63, 94, 0.24)', 'rgba(244, 63, 94, 0.0)'),
+                    tension: 0.38,
+                    fill: true,
+                    borderWidth: 2.5,
+                    pointRadius: 3,
+                    pointHoverRadius: 6
+                }
             ]
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            plugins: { legend: { position: 'bottom' } },
+            interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { position: 'bottom' }, tooltip: getChartTooltipOptions() },
             scales: { y: { beginAtZero: true }, x: { grid: { display: false } } }
         }
     });
@@ -982,9 +1380,9 @@ async function renderDashboard() {
         type: 'doughnut',
         data: {
             labels: catLabels.length ? catLabels : ['Sem despesas'],
-            datasets: [{ data: catData.length ? catData : [1], backgroundColor: ['#6366F1', '#38BDF8', '#F59E0B', '#F43F5E', '#10B981', '#A78BFA', '#94A3B8'], borderWidth: 0 }]
+            datasets: [{ data: catData.length ? catData : [1], backgroundColor: ['#6366F1', '#38BDF8', '#F59E0B', '#F43F5E', '#10B981', '#A78BFA', '#94A3B8'], borderWidth: 0, hoverOffset: 6 }]
         },
-        options: { responsive: true, maintainAspectRatio: false, cutout: '66%', plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, padding: 10 } } } }
+        options: { responsive: true, maintainAspectRatio: false, cutout: '66%', plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, padding: 10 } }, tooltip: getChartTooltipOptions() } }
     });
 
     // Income Split Chart (Ativa vs Passiva)
@@ -998,9 +1396,9 @@ async function renderDashboard() {
         type: 'doughnut',
         data: {
             labels: ['Renda Ativa', 'Renda Passiva'],
-            datasets: [{ data: (activeIncome + passiveTxIncome) > 0 ? [activeIncome, passiveTxIncome] : [1, 0], backgroundColor: ['#38BDF8', '#10B981'], borderWidth: 0 }]
+            datasets: [{ data: (activeIncome + passiveTxIncome) > 0 ? [activeIncome, passiveTxIncome] : [1, 0], backgroundColor: ['#38BDF8', '#10B981'], borderWidth: 0, hoverOffset: 6 }]
         },
-        options: { responsive: true, maintainAspectRatio: false, cutout: '68%', plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } } } }
+        options: { responsive: true, maintainAspectRatio: false, cutout: '68%', plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } }, tooltip: getChartTooltipOptions() } }
     });
 }
 
@@ -1103,20 +1501,20 @@ function onProviderChange() {
 }
 
 function loadApiGatewayConfigUI() {
-    const key = 'nexus_api_gateway_' + currentProfileId;
+    const key = 'aureon_api_gateway_' + currentProfileId;
     const saved = JSON.parse(localStorage.getItem(key) || 'null');
     if (saved) {
         if (document.getElementById('apiProviderSelect')) document.getElementById('apiProviderSelect').value = saved.provider || 'pluggy';
         if (document.getElementById('apiEnvSelect')) document.getElementById('apiEnvSelect').value = saved.env || 'sandbox';
         if (document.getElementById('apiBaseUrl')) document.getElementById('apiBaseUrl').value = saved.baseUrl || 'https://api.pluggy.ai/v1';
         if (document.getElementById('apiClientId')) document.getElementById('apiClientId').value = saved.clientId || '';
-        if (document.getElementById('apiClientSecret')) document.getElementById('apiClientSecret').value = saved.clientSecret || '';
-        if (document.getElementById('apiWebhookUrl')) document.getElementById('apiWebhookUrl').value = saved.webhookUrl || 'https://nexuswealth.app/api/webhooks/open-finance';
+        if (document.getElementById('apiClientSecret')) document.getElementById('apiClientSecret').value = sessionApiSecret || '';
+        if (document.getElementById('apiWebhookUrl')) document.getElementById('apiWebhookUrl').value = saved.webhookUrl || 'https://aureon.app/api/webhooks/open-finance';
     }
     const consoleEl = document.getElementById('apiConsoleLog');
     if (consoleEl && !consoleEl.children.length) {
-        appendApiLog('Gateway Open Finance inicializado. TLS 1.3 / FAPI OAuth2 pronto.', 'ok');
-        appendApiLog('Selecione o provedor (Pluggy, Belvo ou Banco Inter mTLS) e clique em "Testar Handshake API".', 'info');
+        appendApiLog('Simulador Open Finance Aureon pronto (modo local seguro).', 'ok');
+        appendApiLog('Segredos de API não são gravados no navegador. Use "Importador OFX/CSV" para conciliar extratos reais.', 'info');
     }
 }
 
@@ -1126,30 +1524,31 @@ function saveApiGatewayConfig() {
         env: document.getElementById('apiEnvSelect').value,
         baseUrl: document.getElementById('apiBaseUrl').value.trim(),
         clientId: document.getElementById('apiClientId').value.trim(),
-        clientSecret: document.getElementById('apiClientSecret').value.trim(),
         webhookUrl: document.getElementById('apiWebhookUrl').value.trim()
     };
-    localStorage.setItem('nexus_api_gateway_' + currentProfileId, JSON.stringify(cfg));
-    appendApiLog(`Credenciais do provedor [${cfg.provider.toUpperCase()} - ${cfg.env}] salvas com segurança.`, 'ok');
-    showToast('Credenciais da API bancária salvas.', 'success');
+    sessionApiSecret = document.getElementById('apiClientSecret').value.trim();
+    localStorage.setItem('aureon_api_gateway_' + currentProfileId, JSON.stringify(cfg));
+    localStorage.removeItem('nexus_api_gateway_' + currentProfileId);
+    appendApiLog(`Configuração [${cfg.provider.toUpperCase()} - ${cfg.env}] salva (Client Secret mantido apenas em memória).`, 'ok');
+    showToast('Configurações salvas sem expor segredos no navegador.', 'success');
 }
 
 async function testApiHandshake() {
     const provider = document.getElementById('apiProviderSelect').value;
     const env = document.getElementById('apiEnvSelect').value;
     const baseUrl = document.getElementById('apiBaseUrl').value.trim();
-    const clientId = document.getElementById('apiClientId').value.trim() || 'demo_client_id';
+    const clientId = document.getElementById('apiClientId').value.trim() || 'sandbox_client_id';
 
-    appendApiLog(`POST ${baseUrl}/auth/token (client_id=${clientId}, env=${env})...`, 'info');
-    document.getElementById('kpiGatewayStatus').textContent = 'Autenticando...';
+    appendApiLog(`[SIMULADOR] POST ${baseUrl}/auth/token (client_id=${clientId}, env=${env})...`, 'info');
+    document.getElementById('kpiGatewayStatus').textContent = 'Simulando...';
 
     await new Promise(r => setTimeout(r, 550));
-    appendApiLog(`HTTP 200 OK — Token Bearer OAuth2 emitido (expira em 3600s).`, 'ok');
+    appendApiLog(`[SIMULADOR] HTTP 200 OK — Fluxo OAuth2 validado em ambiente sandbox.`, 'ok');
     await new Promise(r => setTimeout(r, 350));
-    appendApiLog(`GET ${baseUrl}/open-finance/consents?provider=${provider} -> Consentimento ATIVO.`, 'ok');
-    document.getElementById('kpiGatewayStatus').textContent = 'Conectado';
-    document.getElementById('kpiGatewayTrend').textContent = `Provedor: ${provider.toUpperCase()} (${env})`;
-    showToast(`Handshake ${provider.toUpperCase()} concluído com HTTP 200 OK!`, 'success');
+    appendApiLog(`[SIMULADOR] GET ${baseUrl}/open-finance/consents?provider=${provider} -> Consentimento ATIVO.`, 'ok');
+    document.getElementById('kpiGatewayStatus').textContent = 'Sandbox Ativo';
+    document.getElementById('kpiGatewayTrend').textContent = `Simulador: ${provider.toUpperCase()} (${env})`;
+    showToast(`Simulação ${provider.toUpperCase()} concluída!`, 'success');
 }
 
 async function syncBankAccount(bankId) {
@@ -1213,7 +1612,10 @@ function initStatementDropzone() {
     if (!dz || !input) return;
 
     input.addEventListener('change', e => {
-        if (e.target.files && e.target.files[0]) readStatementFile(e.target.files[0]);
+        if (e.target.files && e.target.files[0]) {
+            readStatementFile(e.target.files[0]);
+            e.target.value = '';
+        }
     });
 
     dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('dragover'); });
@@ -1681,7 +2083,7 @@ async function renderMetas() {
             </div>
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                 <div class="goal-deadline"><i class="fa-regular fa-calendar"></i> ${deadline}</div>
-                ${!done ? `<button class="btn btn-outline btn-sm" onclick="openGoalDepositModal('${esc(g.id)}', '${esc(g.titulo)}')"><i class="fa-solid fa-plus"></i> Aportar</button>` : ''}
+                ${!done ? `<button class="btn btn-outline btn-sm" onclick="openGoalDepositModal('${esc(g.id)}')"><i class="fa-solid fa-plus"></i> Aportar</button>` : ''}
             </div>
         `;
         container.appendChild(card);
@@ -1702,10 +2104,16 @@ async function renderDividas() {
     const monthlyTotal = debts.reduce((s, d) => s + (parseFloat(d.pagamentoMensal) || 0), 0);
 
     let maxMonths = 0;
+    let unpayableDebt = false;
     debts.forEach(d => {
         const bal = parseFloat(d.valorTotal) || 0;
-        const pmt = parseFloat(d.pagamentoMensal) || 1;
+        const pmt = parseFloat(d.pagamentoMensal) || 0;
         const rate = (parseFloat(d.taxaJuros) || 0) / 100;
+        if (bal <= 0) return;
+        if (pmt <= 0 || (rate > 0 && bal * rate >= pmt)) {
+            unpayableDebt = true;
+            return;
+        }
         let m = 0, tmp = bal;
         while (tmp > 0 && m < 360) {
             tmp = tmp * (1 + rate) - pmt;
@@ -1718,8 +2126,8 @@ async function renderDividas() {
     document.getElementById('kpiDividaTotalTrend').textContent = `${debts.length} contratos ativos`;
     document.getElementById('kpiPagamentoMensalVal').textContent = formatMoney(monthlyTotal);
     document.getElementById('kpiPagamentoMensalTrend').textContent = 'Compromisso mensal em parcelas';
-    document.getElementById('kpiPrevisaoQuitacaoVal').textContent = maxMonths > 0 ? maxMonths + ' meses' : 'Quitado';
-    document.getElementById('kpiPrevisaoQuitacaoTrend').textContent = 'Mantendo parcelas atuais';
+    document.getElementById('kpiPrevisaoQuitacaoVal').textContent = unpayableDebt ? 'Juros > Parcela' : (maxMonths > 0 ? maxMonths + ' meses' : 'Quitado');
+    document.getElementById('kpiPrevisaoQuitacaoTrend').textContent = unpayableDebt ? 'Aumente a parcela mensal para amortizar' : 'Mantendo parcelas atuais';
 
     const tbody = document.getElementById('debtsTableBody');
     tbody.innerHTML = '';
@@ -1855,7 +2263,7 @@ async function exportTransactionsCSV(filterTipo) {
             (parseFloat(t.valor) || 0).toFixed(2).replace('.', ',')
         ]);
     });
-    downloadCSV(`nexus_transacoes_${selectedYear}_${selectedMonth + 1}.csv`, rows);
+    downloadCSV(`aureon_transacoes_${selectedYear}_${selectedMonth + 1}.csv`, rows);
     showToast('Arquivo CSV exportado com sucesso!', 'success');
 }
 
@@ -1865,7 +2273,7 @@ async function exportInvestmentsCSV() {
     invs.forEach(i => {
         rows.push([i.nome, i.classe, i.corretora || '', (parseFloat(i.valor) || 0).toFixed(2).replace('.', ','), i.rentabilidade || 0, (parseFloat(i.dividendos) || 0).toFixed(2).replace('.', ',')]);
     });
-    downloadCSV(`nexus_carteira_investimentos.csv`, rows);
+    downloadCSV(`aureon_carteira_investimentos.csv`, rows);
     showToast('Carteira de investimentos exportada (CSV)!', 'success');
 }
 
@@ -1877,7 +2285,7 @@ async function exportIRReportCSV() {
     const annualIncome = txs.filter(t => t.tipo === 'receita' && (t.status || 'Confirmado') === 'Confirmado').reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
     rows.push(['Rendimentos Tributáveis/Isentos', 'Soma de Receitas Registradas', 'Consolidado', 'Renda', annualIncome.toFixed(2).replace('.', ',')]);
     debts.forEach(d => rows.push(['Dívidas e Ônus Reais', d.nome, 'Instituição Financeira', 'Passivo', (parseFloat(d.valorTotal) || 0).toFixed(2).replace('.', ',')]));
-    downloadCSV(`nexus_informe_IR_${selectedYear}.csv`, rows);
+    downloadCSV(`aureon_informe_IR_${selectedYear}.csv`, rows);
     showToast('Informe consolidado para IR exportado!', 'success');
 }
 
@@ -1936,6 +2344,23 @@ async function renderCalendario() {
 /* ---------- RENDER: CONFIGURAÇÕES ---------- */
 async function renderConfig() {
     updateUserBadges();
+    updateSecurityUI();
+    applyPreferencesUI();
+
+    const phoneInput = document.getElementById('configPhone');
+    if (phoneInput) {
+        if (shouldUseLocalOnly()) {
+            phoneInput.value = localStorage.getItem('aureon_demo_phone') || '';
+        } else {
+            try {
+                const userDoc = await db.collection('users').doc(currentUser.uid).get();
+                phoneInput.value = userDoc.exists ? (userDoc.data().phone || '') : '';
+            } catch (e) {
+                phoneInput.value = '';
+            }
+        }
+    }
+
     const list = document.getElementById('profileSettingsList');
     if (list) {
         list.innerHTML = '';
@@ -1969,47 +2394,100 @@ async function renderConfig() {
     }
 }
 
-function saveUserProfileConfig() {
+async function saveUserProfileConfig() {
     const newName = document.getElementById('configName')?.value.trim();
+    const phone = document.getElementById('configPhone')?.value.trim() || '';
     if (!newName) { showToast('Informe seu nome.', 'warning'); return; }
     if (currentUser) currentUser.displayName = newName;
-    if (!shouldUseLocalOnly() && auth && auth.currentUser) {
-        auth.currentUser.updateProfile({ displayName: newName }).catch(() => {});
+
+    if (shouldUseLocalOnly()) {
+        localStorage.setItem('aureon_demo_phone', phone);
+    } else if (auth && auth.currentUser) {
+        try {
+            await auth.currentUser.updateProfile({ displayName: newName });
+            await db.collection('users').doc(currentUser.uid).set({ displayName: newName, phone }, { merge: true });
+        } catch (err) {
+            showToast(translateFirebaseError(err), 'error');
+            return;
+        }
     }
     updateUserBadges();
     showToast('Perfil atualizado com sucesso.', 'success');
 }
 
-function exportBackupJSON() {
-    const data = getLocalDataset();
+async function exportBackupJSON() {
+    const [banks, transactions, investments, budgets, goals, debts] = await Promise.all([
+        fetchCollection('banks'),
+        fetchCollection('transactions'),
+        fetchCollection('investments'),
+        fetchCollection('budgets'),
+        fetchCollection('goals'),
+        fetchCollection('debts')
+    ]);
+    const data = {
+        app: 'Aureon',
+        exportedAt: new Date().toISOString(),
+        profileId: currentProfileId,
+        banks,
+        transactions,
+        investments,
+        budgets,
+        goals,
+        debts
+    };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nexus_backup_${currentProfileId}.json`;
+    a.download = `aureon_backup_${currentProfileId}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Backup JSON baixado!', 'success');
+    showToast('Backup JSON baixado com sucesso!', 'success');
 }
 
 function importBackupJSON(event) {
     const file = event.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = ev => {
+    reader.onload = async ev => {
         try {
             const parsed = JSON.parse(ev.target.result);
-            saveLocalDataset(parsed);
+            const allowedCols = ['banks', 'transactions', 'investments', 'budgets', 'goals', 'debts'];
+            const hasValidKey = allowedCols.some(k => Array.isArray(parsed[k]));
+            if (!hasValidKey) {
+                showToast('O arquivo JSON não contém coleções válidas do Aureon.', 'error');
+                return;
+            }
+            if (shouldUseLocalOnly()) {
+                const clean = {};
+                allowedCols.forEach(k => { clean[k] = Array.isArray(parsed[k]) ? parsed[k] : []; });
+                saveLocalDataset(clean);
+            } else {
+                for (const col of allowedCols) {
+                    if (!Array.isArray(parsed[col])) continue;
+                    for (const item of parsed[col]) {
+                        if (item && typeof item === 'object') {
+                            await upsertDoc(col, item);
+                        }
+                    }
+                }
+            }
             invalidateAndRefreshCurrent();
             showToast('Backup restaurado com sucesso!', 'success');
         } catch (e) {
-            showToast('Arquivo JSON inválido.', 'error');
+            showToast('Erro ao restaurar arquivo JSON.', 'error');
+        } finally {
+            event.target.value = '';
         }
     };
     reader.readAsText(file);
 }
 
 function resetDemoData() {
+    if (!shouldUseLocalOnly()) {
+        showToast('Restauração de dados demo disponível apenas no Modo Demonstração.', 'info');
+        return;
+    }
     showConfirm('Restaurar os dados profissionais de demonstração neste perfil?', () => {
         saveLocalDataset(buildDefaultDemoDataset());
         invalidateAndRefreshCurrent();
@@ -2060,8 +2538,27 @@ function calcularJurosCompostos() {
     if (ctx) {
         chartInstances['simChart'] = new Chart(ctx, {
             type: 'line',
-            data: { labels: sampledLabels, datasets: [{ label: 'Patrimônio projetado', data: sampledData, borderColor: '#38BDF8', backgroundColor: 'rgba(56,189,248,0.12)', tension: 0.35, fill: true, pointRadius: 0 }] },
-            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 6 } } } }
+            data: {
+                labels: sampledLabels,
+                datasets: [{
+                    label: 'Patrimônio projetado',
+                    data: sampledData,
+                    borderColor: '#38BDF8',
+                    backgroundColor: createAreaGradient(ctx, 'rgba(56, 189, 248, 0.30)', 'rgba(56, 189, 248, 0.0)'),
+                    tension: 0.38,
+                    fill: true,
+                    pointRadius: 0,
+                    pointHoverRadius: 5,
+                    borderWidth: 2.5
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: { legend: { display: false }, tooltip: getChartTooltipOptions() },
+                scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 6 } } }
+            }
         });
     }
 }
@@ -2444,7 +2941,10 @@ function deleteGoal(id) {
         showToast('Meta excluída.', 'info');
     });
 }
-function openGoalDepositModal(id, title) {
+async function openGoalDepositModal(id) {
+    const goals = await loadGoals();
+    const g = goals.find(x => x.id === id);
+    const title = g ? g.titulo : 'Meta';
     document.getElementById('goalDepositId').value = id;
     document.getElementById('goalDepositTitle').textContent = 'Aportar em: ' + title;
     document.getElementById('goalDepositAmount').value = '';
@@ -2538,7 +3038,7 @@ async function saveProfile() {
     if (!nome) { showToast('Informe o nome do perfil.', 'warning'); return; }
 
     if (shouldUseLocalOnly()) {
-        const list = JSON.parse(localStorage.getItem('nexus_local_profiles') || '[]');
+        const list = JSON.parse(localStorage.getItem('aureon_local_profiles') || localStorage.getItem('nexus_local_profiles') || '[]');
         const newId = id || ('prof_' + Date.now());
         if (id) {
             const idx = list.findIndex(x => x.id === id);
@@ -2546,7 +3046,7 @@ async function saveProfile() {
         } else {
             list.push({ id: newId, nome, tipo });
         }
-        localStorage.setItem('nexus_local_profiles', JSON.stringify(list));
+        localStorage.setItem('aureon_local_profiles', JSON.stringify(list));
     } else {
         const ref = db.collection('users').doc(currentUser.uid).collection('profiles');
         if (id) await ref.doc(id).update({ nome, tipo });
@@ -2560,17 +3060,32 @@ async function saveProfile() {
 
 function deleteCustomProfile(id) {
     const pName = profiles.find(p => p.id === id)?.nome || '';
-    showConfirm(`Excluir o perfil "${pName}"?`, async () => {
+    showConfirm(`Excluir permanentemente o perfil "${pName}" e seus dados?`, async () => {
         if (shouldUseLocalOnly()) {
-            const list = JSON.parse(localStorage.getItem('nexus_local_profiles') || '[]').filter(x => x.id !== id);
-            localStorage.setItem('nexus_local_profiles', JSON.stringify(list));
+            const list = JSON.parse(localStorage.getItem('aureon_local_profiles') || localStorage.getItem('nexus_local_profiles') || '[]').filter(x => x.id !== id);
+            localStorage.setItem('aureon_local_profiles', JSON.stringify(list));
             localStorage.removeItem(getLocalStoreKey(id));
         } else {
-            await db.collection('users').doc(currentUser.uid).collection('profiles').doc(id).delete();
+            try {
+                const profileRef = db.collection('users').doc(currentUser.uid).collection('profiles').doc(id);
+                const subCols = ['transactions', 'banks', 'investments', 'budgets', 'goals', 'debts'];
+                for (const col of subCols) {
+                    const snap = await profileRef.collection(col).get();
+                    if (!snap.empty) {
+                        const batch = db.batch();
+                        snap.docs.forEach(doc => batch.delete(doc.ref));
+                        await batch.commit();
+                    }
+                }
+                await profileRef.delete();
+            } catch (err) {
+                showToast(translateFirebaseError(err), 'error');
+                return;
+            }
         }
         await loadProfiles();
-        renderConfig();
-        showToast('Perfil removido.', 'info');
+        invalidateAndRefreshCurrent();
+        showToast('Perfil e seus dados removidos.', 'info');
     });
 }
 
@@ -2684,9 +3199,51 @@ async function updateNotifications() {
         : '<div class="notif-empty">Nenhum alerta financeiro no momento.</div>';
 }
 
+/* ---------- MODERN INTERACTIVE EFFECTS & KEYBOARD SHORTCUTS ---------- */
+function setupSpotlightEffects() {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    document.addEventListener('pointermove', e => {
+        const target = e.target.closest('.card, .bank-card, .exec-banner');
+        if (!target) return;
+        const rect = target.getBoundingClientRect();
+        target.style.setProperty('--mouse-x', (e.clientX - rect.left) + 'px');
+        target.style.setProperty('--mouse-y', (e.clientY - rect.top) + 'px');
+    }, { passive: true });
+}
+
+function setupKeyboardShortcuts() {
+    document.addEventListener('keydown', e => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            const search = document.getElementById('globalSearchInput');
+            if (search) { search.focus(); search.select(); }
+        }
+        if (e.key === 'Escape') {
+            document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
+            const popup = document.getElementById('notifPopup');
+            if (popup) popup.classList.remove('open');
+            const dd = document.getElementById('profileDropdown');
+            if (dd) dd.style.display = 'none';
+            toggleSidebar(false);
+        }
+    });
+
+    const loginPwd = document.getElementById('loginPassword');
+    if (loginPwd) loginPwd.addEventListener('keydown', e => { if (e.key === 'Enter') handleLogin(); });
+
+    const regConfirm = document.getElementById('regPasswordConfirm');
+    if (regConfirm) regConfirm.addEventListener('keydown', e => { if (e.key === 'Enter') handleRegister(); });
+
+    const unlockPwd = document.getElementById('unlockPasswordInput');
+    if (unlockPwd) unlockPwd.addEventListener('keydown', e => { if (e.key === 'Enter') unlockSession(); });
+}
+
 /* ---------- INIT ---------- */
 applyPreferencesUI();
 updatePeriodLabel();
 chartDefaults();
+setupSpotlightEffects();
+setupKeyboardShortcuts();
+setupInactivityAutoLock();
 fetchLiveMarketData();
 checkAuth();
