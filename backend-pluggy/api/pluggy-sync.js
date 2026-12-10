@@ -2,13 +2,14 @@
 // Endpoint: GET /api/pluggy-sync?itemId=<ITEM_ID>&days=60
 
 function setCors(req, res) {
-    const allowed = process.env.ALLOWED_ORIGIN || 'https://zamblma.github.io';
-    const origin = req.headers.origin || '';
+    const allowed = (process.env.ALLOWED_ORIGIN || 'https://zamblma.github.io').trim().replace(/\/+$/, '');
+    const origin = (req.headers.origin || '').trim().replace(/\/+$/, '');
     if (origin === allowed || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
         res.setHeader('Access-Control-Allow-Origin', origin);
     } else {
         res.setHeader('Access-Control-Allow-Origin', allowed);
     }
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 }

@@ -1878,7 +1878,9 @@ function loadApiGatewayConfigUI() {
     if (saved) {
         const prov = saved.provider === 'sandbox' ? 'custom_proxy' : (saved.provider || 'custom_proxy');
         if (document.getElementById('apiProviderSelect')) document.getElementById('apiProviderSelect').value = prov;
-        const savedUrl = (saved.baseUrl && !saved.baseUrl.includes('seu-projeto.vercel.app')) ? saved.baseUrl : 'https://gestaoderenda-backend-pluggy.vercel.app';
+        const savedUrl = (saved.baseUrl && !saved.baseUrl.includes('seu-projeto.vercel.app') && !saved.baseUrl.includes('api.pluggy.ai'))
+            ? saved.baseUrl
+            : 'https://gestaoderenda-backend-pluggy.vercel.app';
         if (document.getElementById('apiBaseUrl')) document.getElementById('apiBaseUrl').value = savedUrl;
         if (document.getElementById('apiClientId')) document.getElementById('apiClientId').value = saved.clientId || '';
         if (document.getElementById('apiClientSecret')) document.getElementById('apiClientSecret').value = sessionApiSecret || '';
@@ -1910,16 +1912,26 @@ let pluggySdkPromise = null;
 function loadPluggySdk() {
     if (typeof window.PluggyConnect !== 'undefined') return Promise.resolve();
     if (pluggySdkPromise) return pluggySdkPromise;
+    const urls = [
+        'https://cdn.pluggy.ai/pluggy-connect/v2.8.2/pluggy-connect.js',
+        'https://cdn.pluggy.ai/pluggy-connect/v2.5.0/pluggy-connect.js'
+    ];
     pluggySdkPromise = new Promise((resolve, reject) => {
-        const s = document.createElement('script');
-        s.src = 'https://cdn.pluggy.ai/pluggy-connect/v2.8.2/pluggy-connect.js';
-        s.async = true;
-        s.onload = () => resolve();
-        s.onerror = () => {
-            pluggySdkPromise = null;
-            reject(new Error('Não foi possível carregar o widget oficial do Pluggy.'));
+        let idx = 0;
+        const tryNext = () => {
+            if (idx >= urls.length) {
+                pluggySdkPromise = null;
+                reject(new Error('Não foi possível carregar o widget oficial do Pluggy (CDN indisponível nesta rede).'));
+                return;
+            }
+            const s = document.createElement('script');
+            s.src = urls[idx++];
+            s.async = true;
+            s.onload = () => resolve();
+            s.onerror = () => { s.remove(); tryNext(); };
+            document.head.appendChild(s);
         };
-        document.head.appendChild(s);
+        tryNext();
     });
     return pluggySdkPromise;
 }
@@ -1944,12 +1956,10 @@ async function launchPluggyConnect(existingItemId) {
     }
 
     try {
-        appendApiLog(`Solicitando Connect Token seguro em ${proxyBase}/api/pluggy-connect...`, 'info');
-        const res = await fetch(`${proxyBase}/api/pluggy-connect`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(existingItemId ? { itemId: existingItemId } : {})
-        });
+        const connectUrl = `${proxyBase}/api/pluggy-connect${existingItemId ? '?itemId=' + encodeURIComponent(existingItemId) : ''}`;
+        appendApiLog(`Solicitando Connect Token seguro em ${connectUrl}...`, 'info');
+        // Usa GET simples para evitar bloqueio de preflight CORS (OPTIONS) em redes/proxies restritos
+        const res = await fetch(connectUrl);
         const data = await res.json();
         if (!res.ok || !data.accessToken) {
             throw new Error(data.error || `HTTP ${res.status}`);
@@ -2113,12 +2123,10 @@ async function testApiHandshake() {
     appendApiLog(`Testando conexão HTTP real em ${testUrl}...`, 'info');
     if (statusEl) statusEl.textContent = 'Conectando...';
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 7000);
+    const timer = setTimeout(() => ctrl.abort(), 9000);
     try {
         const res = await fetch(testUrl, {
-            method: isPluggyProxy ? 'POST' : 'GET',
-            headers: { 'Content-Type': 'application/json' },
-            body: isPluggyProxy ? '{}' : undefined,
+            method: 'GET',
             signal: ctrl.signal
         });
         clearTimeout(timer);
