@@ -1,0 +1,71 @@
+// Vercel Serverless Function — Gera Connect Token oficial da Pluggy
+// Variáveis de ambiente necessárias na Vercel:
+//   PLUGGY_CLIENT_ID
+//   PLUGGY_CLIENT_SECRET
+//   ALLOWED_ORIGIN (opcional, padrão: https://zamblma.github.io)
+
+function setCors(req, res) {
+    const allowed = process.env.ALLOWED_ORIGIN || 'https://zamblma.github.io';
+    const origin = req.headers.origin || '';
+    if (origin === allowed || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+    } else {
+        res.setHeader('Access-Control-Allow-Origin', allowed);
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+}
+
+export default async function handler(req, res) {
+    setCors(req, res);
+    if (req.method === 'OPTIONS') return res.status(200).end();
+
+    const clientId = process.env.PLUGGY_CLIENT_ID;
+    const clientSecret = process.env.PLUGGY_CLIENT_SECRET;
+    if (!clientId || !clientSecret) {
+        return res.status(500).json({
+            error: 'Configure PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET nas variáveis de ambiente da Vercel.'
+        });
+    }
+
+    try {
+        const authRes = await fetch('https://api.pluggy.ai/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clientId, clientSecret })
+        });
+        const authData = await authRes.json();
+        if (!authRes.ok || !authData.apiKey) {
+            return res.status(authRes.status || 401).json({
+                error: 'Falha ao autenticar na Pluggy. Verifique PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET.',
+                details: authData
+            });
+        }
+
+        const itemId = req.body?.itemId || req.query?.itemId || undefined;
+        const tokenBody = itemId ? { itemId } : {};
+
+        const tokRes = await fetch('https://api.pluggy.ai/connect_token', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-API-KEY': authData.apiKey
+            },
+            body: JSON.stringify(tokenBody)
+        });
+        const tokData = await tokRes.json();
+        if (!tokRes.ok || !tokData.accessToken) {
+            return res.status(tokRes.status || 500).json({
+                error: 'Não foi possível gerar o Connect Token da Pluggy.',
+                details: tokData
+            });
+        }
+
+        return res.status(200).json({
+            ok: true,
+            accessToken: tokData.accessToken
+        });
+    } catch (err) {
+        return res.status(500).json({ error: 'Erro interno no proxy Pluggy: ' + err.message });
+    }
+}

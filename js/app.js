@@ -159,6 +159,20 @@ function getShortMonthName(monthIndex) {
     return months[((monthIndex % 12) + 12) % 12];
 }
 
+function getTodayIsoDate() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${dd}`;
+}
+
+function isFutureDateIso(dateStr) {
+    if (!dateStr) return false;
+    const clean = String(dateStr).split('T')[0];
+    return clean > getTodayIsoDate();
+}
+
 function isoDateOffset(monthsAgo, day) {
     const d = new Date(_now.getFullYear(), _now.getMonth() - monthsAgo, day);
     const y = d.getFullYear();
@@ -1293,9 +1307,9 @@ async function loadTransactions() {
             if (alreadyExists) return;
 
             const virtualDate = `${yr}-${String(mo + 1).padStart(2, '0')}-${String(origDay).padStart(2, '0')}`;
-            // Receitas mensais (como Salário) entram automaticamente como recebidas (Confirmado) todo mês,
-            // podendo ser editadas naquele mês caso o valor varie!
-            const autoConfirmed = t.tipo === 'receita';
+            // Receitas mensais (como Salário): entram como Confirmado a partir do dia do recebimento;
+            // se a data ainda for futura, ficam como Pendente até o dia chegar!
+            const autoConfirmed = t.tipo === 'receita' && !isFutureDateIso(virtualDate);
             extras.push({
                 ...t,
                 id: `virt_${t.id}_${yr}_${mo + 1}`,
@@ -1329,6 +1343,7 @@ async function loadAllData() {
     calcularJurosCompostos();
     calcularEmprestimo();
     calcularFIRE();
+    autoSyncConnectedPluggyBanks();
 }
 
 async function renderPage(pageId) {
@@ -1518,7 +1533,8 @@ async function renderDashboard() {
         loadTransactions(), loadBanks(), loadInvestments(), loadDebts(), loadBudgets(), loadGoals()
     ]);
 
-    const bankTotal = banks.reduce((s, b) => s + (parseFloat(b.saldo) || 0), 0);
+    const isCreditCardBank = b => b.tipoConta === 'Cartão de Crédito' || b.pluggyAccountType === 'CREDIT';
+    const bankTotal = banks.filter(b => !isCreditCardBank(b)).reduce((s, b) => s + (parseFloat(b.saldo) || 0), 0);
     const invTotal = investments.reduce((s, i) => s + (parseFloat(i.valor) || 0), 0);
     const debtTotal = debts.reduce((s, d) => s + (parseFloat(d.valorTotal) || 0), 0);
     const netWorth = bankTotal + invTotal - debtTotal;
@@ -1737,7 +1753,7 @@ async function renderDashboard() {
 /* ---------- RENDER: OPEN FINANCE & BANCOS ---------- */
 async function renderBancos() {
     const [banks, transactions] = await Promise.all([loadBanks(), loadTransactions()]);
-    const totalLiquidity = banks.reduce((s, b) => s + (parseFloat(b.saldo) || 0), 0);
+    const totalLiquidity = banks.filter(b => b.tipoConta !== 'Cartão de Crédito' && b.pluggyAccountType !== 'CREDIT').reduce((s, b) => s + (parseFloat(b.saldo) || 0), 0);
     const syncedTxsCount = transactions.filter(t => t.source && t.source !== 'Manual').length;
 
     document.getElementById('kpiBankLiquidity').textContent = formatMoney(totalLiquidity);
@@ -1755,6 +1771,11 @@ async function renderBancos() {
         const syncTime = b.lastSync ? new Date(b.lastSync).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Nunca';
         const card = document.createElement('div');
         card.className = 'bank-card';
+        const isCard = b.tipoConta === 'Cartão de Crédito' || b.pluggyAccountType === 'CREDIT';
+        const balanceLabel = isCard ? 'Fatura Atual' : 'Saldo Sincronizado';
+        const cardExtra = (isCard && b.creditLimit)
+            ? `<div style="font-size:11px; color:var(--text-sec); margin-top:3px;">Limite: ${formatMoney(b.creditLimit)}${b.balanceDueDate ? ' · Venc. ' + formatDate(b.balanceDueDate) : ''}</div>`
+            : '';
         card.innerHTML = `
             <div class="bank-card-accent" style="background:${brand.gradient};"></div>
             <div class="bank-card-header">
@@ -1769,8 +1790,9 @@ async function renderBancos() {
             </div>
             <div class="bank-card-balance">
                 <div>
-                    <small>Saldo Sincronizado</small>
-                    <div class="val sensitive-val">${formatMoney(b.saldo)}</div>
+                    <small>${balanceLabel}</small>
+                    <div class="val sensitive-val" style="${isCard ? 'color:var(--error);' : ''}">${formatMoney(b.saldo)}</div>
+                    ${cardExtra}
                 </div>
                 <span class="tag"><i class="fa-solid fa-shield-halved" style="color:var(--accent);"></i> ${esc((b.metodo || 'Open Finance').split(' ')[0])}</span>
             </div>
@@ -1823,7 +1845,7 @@ function onProviderChange() {
     const baseInput = document.getElementById('apiBaseUrl');
     if (!baseInput) return;
     const urls = {
-        custom_proxy: 'https://seu-projeto.vercel.app/api/pluggy-auth',
+        custom_proxy: 'https://seu-projeto.vercel.app',
         pluggy: 'https://api.pluggy.ai/v1',
         belvo: 'https://api.belvo.com/api',
         openfinance_br: 'https://data.directory.openbankingbrasil.org.br/participants',
@@ -1882,6 +1904,193 @@ function saveApiGatewayConfig() {
     showToast('Configurações salvas sem expor segredos no navegador.', 'success');
 }
 
+/* ---------- PLUGGY CONNECT WIDGET & AUTO-SYNC REAL ---------- */
+let pluggySdkPromise = null;
+function loadPluggySdk() {
+    if (typeof window.PluggyConnect !== 'undefined') return Promise.resolve();
+    if (pluggySdkPromise) return pluggySdkPromise;
+    pluggySdkPromise = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdn.pluggy.ai/pluggy-connect/v2.8.2/pluggy-connect.js';
+        s.async = true;
+        s.onload = () => resolve();
+        s.onerror = () => {
+            pluggySdkPromise = null;
+            reject(new Error('Não foi possível carregar o widget oficial do Pluggy.'));
+        };
+        document.head.appendChild(s);
+    });
+    return pluggySdkPromise;
+}
+
+function getPluggyProxyBaseUrl() {
+    const inputVal = document.getElementById('apiBaseUrl')?.value?.trim();
+    const saved = JSON.parse(localStorage.getItem('aureon_api_gateway_' + currentProfileId) || 'null');
+    let raw = inputVal || saved?.baseUrl || '';
+    if (!raw || raw.includes('seu-projeto.vercel.app') || raw.includes('api.pluggy.ai')) return '';
+    raw = raw.replace(/\/api\/pluggy-(auth|connect|sync)\/?$/i, '').replace(/\/+$/, '');
+    return /^https?:\/\//i.test(raw) ? raw : '';
+}
+
+async function launchPluggyConnect(existingItemId) {
+    const proxyBase = getPluggyProxyBaseUrl();
+    if (!proxyBase) {
+        appendApiLog('Configure primeiro a URL do seu Backend Proxy (pasta backend-pluggy publicada na Vercel).', 'warn');
+        showToast('Cole primeiro a URL do seu proxy Vercel em "URL do seu Proxy". Veja o passo a passo no Tutorial!', 'warning');
+        return;
+    }
+
+    try {
+        appendApiLog(`Solicitando Connect Token seguro em ${proxyBase}/api/pluggy-connect...`, 'info');
+        const res = await fetch(`${proxyBase}/api/pluggy-connect`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(existingItemId ? { itemId: existingItemId } : {})
+        });
+        const data = await res.json();
+        if (!res.ok || !data.accessToken) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+        }
+
+        appendApiLog('Connect Token recebido! Abrindo widget oficial do Pluggy Open Finance...', 'ok');
+        await loadPluggySdk();
+
+        const pluggyConnect = new window.PluggyConnect({
+            connectToken: data.accessToken,
+            includeSandbox: false,
+            onSuccess: async (itemData) => {
+                const itemId = itemData?.item?.id;
+                appendApiLog(`Banco autorizado no Open Finance! Item ID: ${itemId}`, 'ok');
+                showToast('Banco autorizado! Puxando contas, faturas e extratos...', 'success');
+                if (itemId) await syncPluggyItem(itemId, false);
+            },
+            onError: (err) => {
+                appendApiLog(`Erro no Pluggy Connect: ${err?.message || 'cancelado'}`, 'err');
+                showToast('Conexão Pluggy cancelada ou falhou.', 'warning');
+            },
+            onClose: () => {
+                appendApiLog('Janela do Pluggy Connect fechada.', 'info');
+            }
+        });
+        pluggyConnect.init();
+    } catch (err) {
+        appendApiLog(`Falha ao iniciar Pluggy Connect: ${err.message}`, 'err');
+        showToast('Erro ao conectar na Pluggy: ' + err.message, 'error');
+    }
+}
+
+async function syncPluggyItem(itemId, silent = false) {
+    const proxyBase = getPluggyProxyBaseUrl();
+    if (!proxyBase || !itemId) return { imported: 0, skipped: 0, accounts: 0 };
+
+    try {
+        if (!silent) appendApiLog(`Sincronizando extratos e faturas na Pluggy (Item ${itemId})...`, 'info');
+        const res = await fetch(`${proxyBase}/api/pluggy-sync?itemId=${encodeURIComponent(itemId)}&days=60`);
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+        }
+
+        const existingBanks = await loadBanks();
+        const existingTxs = await fetchCollection('transactions');
+        const existingPluggyIds = new Set(existingTxs.map(t => t.pluggyTxId).filter(Boolean));
+        const existingKeys = new Set(existingTxs.map(t =>
+            `${t.data}|${normalizeStr(t.descricao)}|${Number(parseFloat(t.valor) || 0).toFixed(2)}|${t.tipo}`
+        ));
+
+        // 1. Atualiza / cria contas bancárias e cartões de crédito
+        const accounts = Array.isArray(data.accounts) ? data.accounts : [];
+        for (const acc of accounts) {
+            const isCard = acc.type === 'CREDIT';
+            const matchBank = existingBanks.find(b =>
+                (b.pluggyAccountId && b.pluggyAccountId === acc.pluggyAccountId) ||
+                (b.pluggyItemId === itemId && b.tipoConta === (isCard ? 'Cartão de Crédito' : 'Conta Corrente'))
+            );
+            const bankPayload = {
+                instituicao: data.institution || 'Open Finance',
+                tipoConta: isCard ? 'Cartão de Crédito' : (acc.subtype === 'SAVINGS_ACCOUNT' ? 'Conta Poupança' : 'Conta Corrente'),
+                metodo: 'Open Finance (Pluggy OAuth2)',
+                agenciaConta: acc.name || acc.number || (isCard ? 'Cartão Open Finance' : 'Conta Open Finance'),
+                saldo: parseFloat(acc.balance) || 0,
+                creditLimit: acc.creditLimit ?? null,
+                balanceDueDate: acc.balanceDueDate ? String(acc.balanceDueDate).split('T')[0] : null,
+                apiKey: itemId,
+                pluggyItemId: itemId,
+                pluggyAccountId: acc.pluggyAccountId,
+                pluggyAccountType: acc.type,
+                autoSync: true,
+                status: 'Conectada',
+                lastSync: new Date().toISOString()
+            };
+            if (matchBank) bankPayload.id = matchBank.id;
+            await upsertDoc('banks', bankPayload);
+        }
+
+        // 2. Importa extratos bancários e compras/faturas de cartão sem duplicar
+        const txs = Array.isArray(data.transactions) ? data.transactions : [];
+        let imported = 0;
+        let skipped = 0;
+        for (const tx of txs) {
+            if (!tx.data || !tx.valor) continue;
+            let tipo = tx.tipo === 'receita' ? 'receita' : 'despesa';
+            if (tipo === 'receita' && isLikelyDebitDescription(tx.descricao)) tipo = 'despesa';
+            const key = `${tx.data}|${normalizeStr(tx.descricao)}|${Number(tx.valor).toFixed(2)}|${tipo}`;
+
+            if ((tx.pluggyTxId && existingPluggyIds.has(tx.pluggyTxId)) || existingKeys.has(key)) {
+                skipped++;
+                continue;
+            }
+            if (tx.pluggyTxId) existingPluggyIds.add(tx.pluggyTxId);
+            existingKeys.add(key);
+
+            const catInfo = autoCategorize(tx.descricao, tipo);
+            const finalStatus = isFutureDateIso(tx.data) ? 'Pendente' : (tx.status || 'Confirmado');
+            await upsertDoc('transactions', {
+                tipo,
+                classificacao: tipo === 'receita' ? (catInfo.cls || 'Ativa') : '',
+                descricao: tx.descricao,
+                valor: tx.valor,
+                data: tx.data,
+                categoria: tx.accountType === 'CREDIT' && catInfo.cat === 'Outros' ? 'Cartão' : catInfo.cat,
+                conta: data.institution || 'Open Finance',
+                metodo: tx.metodo || 'Open Finance',
+                recorrencia: 'Única',
+                status: finalStatus,
+                source: 'Pluggy Open Finance',
+                pluggyTxId: tx.pluggyTxId || ''
+            });
+            imported++;
+        }
+
+        const msg = `${data.institution}: ${accounts.length} conta(s)/cartão(ões) e ${imported} lançamento(s) novo(s) sincronizados${skipped ? ` (${skipped} já existentes)` : ''}.`;
+        appendApiLog(msg, 'ok');
+        invalidateAndRefreshCurrent();
+        if (!silent) showToast(msg, 'success');
+        return { imported, skipped, accounts: accounts.length };
+    } catch (err) {
+        appendApiLog(`Erro ao sincronizar Pluggy (${itemId}): ${err.message}`, 'err');
+        if (!silent) showToast('Erro na sincronização Pluggy: ' + err.message, 'error');
+        return { imported: 0, skipped: 0, accounts: 0 };
+    }
+}
+
+async function autoSyncConnectedPluggyBanks() {
+    if (shouldUseLocalOnly()) return;
+    const proxyBase = getPluggyProxyBaseUrl();
+    if (!proxyBase) return;
+    const banks = await loadBanks();
+    const seenItems = new Set();
+    const nowMs = Date.now();
+    for (const b of banks) {
+        const itemId = b.pluggyItemId || (b.metodo?.includes('Pluggy') && /^[0-9a-f-]{32,}$/i.test(b.apiKey || '') ? b.apiKey : '');
+        if (!itemId || b.autoSync === false || seenItems.has(itemId)) continue;
+        const lastMs = b.lastSync ? new Date(b.lastSync).getTime() : 0;
+        if (nowMs - lastMs < 15 * 60 * 1000) continue; // intervalo mínimo 15 min
+        seenItems.add(itemId);
+        await syncPluggyItem(itemId, true);
+    }
+}
+
 async function testApiHandshake() {
     const provider = document.getElementById('apiProviderSelect').value;
     const baseUrl = document.getElementById('apiBaseUrl').value.trim();
@@ -1894,32 +2103,35 @@ async function testApiHandshake() {
         return;
     }
 
-    appendApiLog(`Testando conexão HTTP real em ${baseUrl}...`, 'info');
+    const proxyBase = getPluggyProxyBaseUrl();
+    const testUrl = (provider === 'custom_proxy' && proxyBase) ? `${proxyBase}/api/pluggy-connect` : baseUrl;
+
+    appendApiLog(`Testando conexão HTTP real em ${testUrl}...`, 'info');
     if (statusEl) statusEl.textContent = 'Conectando...';
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 7000);
     try {
-        const res = await fetch(baseUrl, {
+        const res = await fetch(testUrl, {
             method: provider === 'custom_proxy' ? 'POST' : 'GET',
             headers: { 'Content-Type': 'application/json' },
             signal: ctrl.signal
         });
         clearTimeout(timer);
         if (res.ok) {
-            appendApiLog(`HTTP ${res.status} OK — Endpoint respondeu com sucesso!`, 'ok');
+            appendApiLog(`HTTP ${res.status} OK — Endpoint respondeu com sucesso! Pronto para conectar via Pluggy.`, 'ok');
             if (statusEl) statusEl.textContent = 'Conectado';
             if (trendEl) trendEl.textContent = `Ativo (${provider.toUpperCase()})`;
             showToast(`Conexão real estabelecida (HTTP ${res.status})!`, 'success');
         } else {
             appendApiLog(`HTTP ${res.status} (${res.statusText}) — O servidor respondeu, mas recusou a autenticação/rota.`, 'warn');
             if (statusEl) statusEl.textContent = `HTTP ${res.status}`;
-            if (trendEl) trendEl.textContent = 'Verifique credenciais/rota no backend';
+            if (trendEl) trendEl.textContent = 'Verifique variáveis PLUGGY no backend';
             showToast(`Endpoint retornou HTTP ${res.status}. Veja o console de log.`, 'warning');
         }
     } catch (err) {
         clearTimeout(timer);
         appendApiLog(`Falha na requisição direta: ${err.message}`, 'err');
-        appendApiLog('Motivo comum: APIs bancárias bloqueiam chamadas diretas do navegador (CORS/mTLS). Use o Proxy pronto na aba "Tutorial: API & CSV".', 'warn');
+        appendApiLog('Motivo comum: APIs bancárias bloqueiam chamadas diretas do navegador (CORS/mTLS). Publique a pasta backend-pluggy/ na Vercel (veja a aba Tutorial).', 'warn');
         if (statusEl) statusEl.textContent = 'Requer Proxy';
         if (trendEl) trendEl.textContent = 'Veja o guia na aba Tutorial';
         showToast('Bloqueado por CORS/rede. Veja o passo a passo do Proxy na aba Tutorial.', 'warning');
@@ -1931,14 +2143,20 @@ async function syncBankAccount(bankId) {
     const bank = banks.find(b => b.id === bankId);
     if (!bank) return;
 
+    const itemId = bank.pluggyItemId || (/^[0-9a-f-]{32,}$/i.test(bank.apiKey || '') ? bank.apiKey : '');
+    if (itemId && getPluggyProxyBaseUrl()) {
+        await syncPluggyItem(itemId, false);
+        return;
+    }
+
     appendApiLog(`Verificando conta: ${bank.instituicao} (${bank.agenciaConta || bank.id})...`, 'info');
     bank.lastSync = new Date().toISOString();
     bank.status = 'Conectada';
 
     await upsertDoc('banks', bank);
-    appendApiLog(`[${bank.instituicao}] Conta verificada (saldo mantido: ${formatMoney(bank.saldo)}). Para importar lançamentos, suba o extrato CSV/OFX ao lado.`, 'ok');
+    appendApiLog(`[${bank.instituicao}] Conta verificada (saldo: ${formatMoney(bank.saldo)}). Para puxar extratos/faturas automaticamente, conecte via botão "Conectar via Pluggy" ou importe o CSV/OFX.`, 'ok');
     invalidateAndRefreshCurrent();
-    showToast(`${bank.instituicao} verificada! Importe seu extrato CSV/OFX para conciliar lançamentos.`, 'info');
+    showToast(`${bank.instituicao} verificada! Para sincronização automática de extratos/faturas, use "Conectar via Pluggy".`, 'info');
 }
 
 async function syncAllBanks() {
@@ -1947,6 +2165,18 @@ async function syncAllBanks() {
         showToast('Conecte pelo menos uma instituição bancária primeiro.', 'warning');
         return;
     }
+    const proxyBase = getPluggyProxyBaseUrl();
+    const pluggyItems = [...new Set(banks.map(b => b.pluggyItemId || (/^[0-9a-f-]{32,}$/i.test(b.apiKey || '') ? b.apiKey : '')).filter(Boolean))];
+    if (proxyBase && pluggyItems.length) {
+        let totalImported = 0;
+        for (const itemId of pluggyItems) {
+            const res = await syncPluggyItem(itemId, true);
+            totalImported += res.imported;
+        }
+        showToast(`Sincronização Pluggy concluída! ${totalImported} novo(s) lançamento(s) importado(s).`, 'success');
+        return;
+    }
+
     appendApiLog(`Verificando ${banks.length} instituições cadastradas...`, 'info');
     for (const b of banks) {
         b.lastSync = new Date().toISOString();
@@ -3506,19 +3736,41 @@ function toggleTxAdvancedFields(forceOpen) {
         : '<i class="fa-solid fa-sliders"></i> Mais opções (conta, recorrência, pagamento, status)';
 }
 
+let txStatusManuallyEdited = false;
+
+function onTransactionStatusManualChange() {
+    txStatusManuallyEdited = true;
+}
+
+function onTransactionDateChange() {
+    const dateVal = document.getElementById('tData')?.value || '';
+    const stEl = document.getElementById('tStatus');
+    if (!stEl || txStatusManuallyEdited) {
+        updateTxRecurringHint(!!document.getElementById('transactionParentRecurringId')?.value);
+        return;
+    }
+    stEl.value = isFutureDateIso(dateVal) ? 'Pendente' : 'Confirmado';
+    updateTxRecurringHint(!!document.getElementById('transactionParentRecurringId')?.value);
+}
+
 function updateTxRecurringHint(isVirtualOverride = false) {
     const hint = document.getElementById('txRecurringHint');
     if (!hint) return;
     const cat = document.getElementById('tCategoria')?.value || '';
     const rec = document.getElementById('tRecorrencia')?.value || 'Única';
     const tipo = document.querySelector('#typeToggle input:checked')?.value || 'receita';
+    const dateVal = document.getElementById('tData')?.value || '';
+    const isFuture = isFutureDateIso(dateVal);
 
     if (isVirtualOverride) {
         hint.style.display = 'flex';
         hint.innerHTML = '<i class="fa-solid fa-calendar-check"></i><span><strong>Ajuste mensal:</strong> você está editando apenas este mês (útil quando o salário varia). Os próximos meses continuam com o valor padrão.</span>';
+    } else if (isFuture) {
+        hint.style.display = 'flex';
+        hint.innerHTML = '<i class="fa-solid fa-clock" style="color:var(--warning);"></i><span><strong>Data futura:</strong> este lançamento será salvo como <strong>Pendente</strong> até o dia chegar (quando poderá ser confirmado).</span>';
     } else if (tipo === 'receita' && (cat === 'Salário' || rec === 'Mensal')) {
         hint.style.display = 'flex';
-        hint.innerHTML = '<i class="fa-solid fa-repeat"></i><span><strong>Salário / Renda Mensal:</strong> entrará automaticamente como <strong>Confirmado (recebido)</strong> todo mês — e você poderá editar o valor de qualquer mês se variar.</span>';
+        hint.innerHTML = '<i class="fa-solid fa-repeat"></i><span><strong>Salário / Renda Mensal:</strong> entra automaticamente como <strong>Confirmado</strong> no dia do recebimento todo mês (e como <em>Pendente</em> antes da data).</span>';
     } else {
         hint.style.display = 'none';
     }
@@ -3531,37 +3783,39 @@ function onTransactionCategoryChange() {
     if (!isEditing && tipo === 'receita' && cat === 'Salário') {
         const recEl = document.getElementById('tRecorrencia');
         const stEl = document.getElementById('tStatus');
+        const dateVal = document.getElementById('tData')?.value || '';
         if (recEl) recEl.value = 'Mensal';
-        if (stEl) stEl.value = 'Confirmado';
+        if (stEl && !txStatusManuallyEdited) stEl.value = isFutureDateIso(dateVal) ? 'Pendente' : 'Confirmado';
     }
     updateTxRecurringHint(!!document.getElementById('transactionParentRecurringId')?.value);
 }
 
 async function openTransactionModal(type, editId, editData) {
+    txStatusManuallyEdited = !!editId;
     document.getElementById('transactionModal').classList.add('open');
     const isVirtual = !!(editData && editData.virtual);
     document.getElementById('transactionId').value = (!isVirtual && editId) ? editId : '';
     document.getElementById('transactionParentRecurringId').value = isVirtual ? (editData.parentRecurringId || '') : (editData?.parentRecurringId || '');
     document.getElementById('tDescricao').value = editData ? editData.descricao : '';
     document.getElementById('tValor').value = editData ? editData.valor : '';
-    document.getElementById('tData').value = editData ? editData.data : new Date().toISOString().split('T')[0];
+    const resolvedDate = editData ? editData.data : getTodayIsoDate();
+    document.getElementById('tData').value = resolvedDate;
 
     const resolvedType = type || (editData ? editData.tipo : 'receita');
     const defaultCat = resolvedType === 'despesa' ? 'Alimentação' : 'Salário';
     document.getElementById('tCategoria').value = editData ? editData.categoria : defaultCat;
     document.getElementById('tClassificacao').value = editData ? (editData.classificacao || 'Ativa') : 'Ativa';
     document.getElementById('tMetodo').value = editData ? (editData.metodo || 'PIX') : 'PIX';
-    // Se for novo Salário, já deixa Mensal + Confirmado; se estiver editando uma ocorrência mensal virtual, salva como variação única daquele mês
     const defaultRec = isVirtual ? 'Única' : (editData ? (editData.recorrencia || 'Única') : (resolvedType === 'receita' ? 'Mensal' : 'Única'));
     document.getElementById('tRecorrencia').value = defaultRec;
-    document.getElementById('tStatus').value = editData ? (editData.status || 'Confirmado') : 'Confirmado';
+    const defaultStatus = editData ? (editData.status || 'Confirmado') : (isFutureDateIso(resolvedDate) ? 'Pendente' : 'Confirmado');
+    document.getElementById('tStatus').value = defaultStatus;
 
     await populateTransactionBankSelect(editData ? editData.conta : '');
     document.getElementById('transactionModalTitle').textContent = (editId || isVirtual)
         ? `Editar ${resolvedType === 'receita' ? 'Entrada' : 'Gasto'}`
         : (resolvedType === 'receita' ? 'Nova Entrada (Receita)' : resolvedType === 'despesa' ? 'Novo Gasto (Despesa)' : 'Novo Lançamento');
     setTransactionType(resolvedType);
-    // Ao editar, sempre abre todos os campos para alterar valor, tipo, categoria e classificação facilmente
     toggleTxAdvancedFields(!!(editId || isVirtual));
     updateTxRecurringHint(isVirtual);
 }
@@ -3596,12 +3850,17 @@ async function saveTransaction() {
     const conta = document.getElementById('tConta').value;
     const metodo = document.getElementById('tMetodo').value;
     const recorrencia = document.getElementById('tRecorrencia').value;
-    const status = document.getElementById('tStatus').value;
+    let status = document.getElementById('tStatus').value;
     const tipo = document.querySelector('#typeToggle input:checked')?.value || 'receita';
 
     if (!descricao || isNaN(valor) || !data) {
         showToast('Preencha descrição, valor e data.', 'warning');
         return;
+    }
+
+    // Novo lançamento com data futura entra automaticamente como Pendente (a menos que o usuário tenha forçado manualmente)
+    if (!id && !txStatusManuallyEdited && isFutureDateIso(data)) {
+        status = 'Pendente';
     }
 
     const payload = {

@@ -490,7 +490,8 @@
                     <div class="header-btn-group">
                         <button class="btn btn-outline" onclick="navigate('tutorial', document.querySelector('[data-page=tutorial]'))"><i class="fa-solid fa-book-open"></i> Ver Tutorial</button>
                         <button class="btn btn-outline" onclick="syncAllBanks()"><i class="fa-solid fa-arrows-rotate"></i> Sincronizar Todas</button>
-                        <button class="btn btn-primary" onclick="openBankModal()"><i class="fa-solid fa-plus"></i> Conectar Instituição</button>
+                        <button class="btn btn-success" onclick="launchPluggyConnect()"><i class="fa-solid fa-plug-circle-bolt"></i> Conectar via Pluggy</button>
+                        <button class="btn btn-primary" onclick="openBankModal()"><i class="fa-solid fa-plus"></i> Adicionar Conta</button>
                     </div>
                 </div>
 
@@ -588,8 +589,8 @@
                                 </select>
                             </div>
                             <div class="form-group">
-                                <label>Endpoint Base URL</label>
-                                <input type="text" class="form-control mono" id="apiBaseUrl" value="https://seu-projeto.vercel.app/api/pluggy-auth">
+                                <label>URL do seu Proxy / Endpoint Base</label>
+                                <input type="text" class="form-control mono" id="apiBaseUrl" value="https://seu-projeto.vercel.app" placeholder="https://seu-projeto.vercel.app">
                             </div>
                         </div>
 
@@ -610,6 +611,7 @@
                         </div>
 
                         <div class="header-btn-group">
+                            <button class="btn btn-success" onclick="launchPluggyConnect()"><i class="fa-solid fa-plug-circle-bolt"></i> Conectar Banco via Pluggy</button>
                             <button class="btn btn-primary" onclick="testApiHandshake()"><i class="fa-solid fa-bolt"></i> Testar Conexão API</button>
                             <button class="btn btn-outline" onclick="saveApiGatewayConfig()"><i class="fa-solid fa-floppy-disk"></i> Salvar Config</button>
                             <button class="btn btn-outline btn-sm" onclick="clearApiConsole()" style="margin-left:auto;">Limpar Log</button>
@@ -1216,16 +1218,16 @@
                                     <p>Acesse <strong>dashboard.pluggy.ai</strong> e crie uma conta gratuita (Sandbox). Lá você recebe seu <code>CLIENT_ID</code> e <code>CLIENT_SECRET</code>.</p>
                                 </div>
                                 <div class="bank-guide-item">
-                                    <div class="bank-guide-head"><span class="tutorial-badge">Passo 2</span><strong>Publicar o Proxy Seguro (grátis)</strong></div>
-                                    <p>Crie uma função serverless (na <strong>Vercel</strong>, <strong>Cloudflare Workers</strong> ou <strong>Firebase Functions</strong>) com o código ao lado e coloque <code>PLUGGY_CLIENT_ID</code> e <code>PLUGGY_CLIENT_SECRET</code> nas variáveis de ambiente do servidor — nunca no frontend.</p>
+                                    <div class="bank-guide-head"><span class="tutorial-badge">Passo 2</span><strong>Publicar a pasta <code>backend-pluggy</code> na Vercel (grátis)</strong></div>
+                                    <p>Já incluímos a pasta <code>backend-pluggy/</code> pronta no seu repositório (com <code>/api/pluggy-connect</code> e <code>/api/pluggy-sync</code> para puxar <strong>extratos, saldos e faturas de cartão</strong>). Na Vercel, importe seu repo, escolha <strong>Root Directory: <code>backend-pluggy</code></strong> e adicione <code>PLUGGY_CLIENT_ID</code> e <code>PLUGGY_CLIENT_SECRET</code>.</p>
                                 </div>
                                 <div class="bank-guide-item">
-                                    <div class="bank-guide-head"><span class="tutorial-badge">Passo 3</span><strong>Configurar URL no Aureon</strong></div>
-                                    <p>Vá em <strong>Open Finance &amp; API</strong> → selecione <strong>Meu Backend / Proxy Próprio</strong> → mude Ambiente para <strong>Produção</strong> → cole a URL do seu proxy e clique em <strong>Testar Conexão API</strong>.</p>
+                                    <div class="bank-guide-head"><span class="tutorial-badge">Passo 3</span><strong>Colar a URL da Vercel no Aureon</strong></div>
+                                    <p>Vá em <strong>Open Finance &amp; CSV</strong> → cole a URL da Vercel (ex.: <code>https://aureon-pluggy.vercel.app</code>) em <strong>URL do seu Proxy</strong> → clique em <strong>Salvar Config</strong> e depois em <strong>Conectar Banco via Pluggy</strong>.</p>
                                 </div>
                                 <div class="bank-guide-item">
-                                    <div class="bank-guide-head"><span class="tutorial-badge">Passo 4</span><strong>Autorizar banco no Open Finance</strong></div>
-                                    <p>O widget oficial redireciona você para o app do seu banco (consentimento oficial do Banco Central, <strong>somente leitura</strong>). Seu extrato e saldo passam a sincronizar automaticamente.</p>
+                                    <div class="bank-guide-head"><span class="tutorial-badge">Passo 4</span><strong>Extratos e faturas 100% automáticos</strong></div>
+                                    <p>O widget oficial do Pluggy abre aqui dentro para você autorizar seu banco pelo Open Finance (somente leitura). A partir daí, o Aureon puxa <strong>extratos da conta + compras e faturas dos cartões automaticamente</strong> sem duplicar nada!</p>
                                 </div>
                             </div>
                         </div>
@@ -1598,7 +1600,7 @@
             </div>
             <div class="form-group">
                 <label>Quando? (Data)</label>
-                <input type="date" class="form-control" id="tData">
+                <input type="date" class="form-control" id="tData" onchange="onTransactionDateChange()">
             </div>
         </div>
         <div class="form-group">
@@ -1664,7 +1666,7 @@
                 </div>
                 <div class="form-group">
                     <label>Status</label>
-                    <select class="form-control" id="tStatus">
+                    <select class="form-control" id="tStatus" onchange="onTransactionStatusManualChange()">
                         <option value="Confirmado">Confirmado (já pago/recebido)</option>
                         <option value="Pendente">Pendente (a pagar/receber)</option>
                     </select>
