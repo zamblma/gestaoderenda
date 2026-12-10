@@ -72,6 +72,7 @@
         <nav class="nav-menu" aria-label="Menu principal">
             <div class="nav-group-label">Dia a Dia</div>
             <a href="#dashboard" class="nav-item active" data-page="dashboard" onclick="navigate('dashboard', this); return false;"><i class="fa-solid fa-chart-line"></i> <span data-simple-label="Início" data-adv-label="Dashboard">Início</span></a>
+            <a href="#bancos" class="nav-item" data-page="bancos" onclick="navigate('bancos', this); return false;"><i class="fa-solid fa-building-columns"></i> <span data-simple-label="Open Finance & CSV" data-adv-label="Open Finance & API">Open Finance &amp; CSV</span> <span class="nav-pill">API</span></a>
             <a href="#receitas" class="nav-item" data-page="receitas" onclick="navigate('receitas', this); return false;"><i class="fa-solid fa-arrow-trend-up"></i> <span data-simple-label="Minhas Entradas" data-adv-label="Receitas & Renda">Minhas Entradas</span></a>
             <a href="#despesas" class="nav-item" data-page="despesas" onclick="navigate('despesas', this); return false;"><i class="fa-solid fa-arrow-trend-down"></i> <span data-simple-label="Meus Gastos" data-adv-label="Despesas">Meus Gastos</span></a>
             <a href="#orcamentos" class="nav-item" data-page="orcamentos" onclick="navigate('orcamentos', this); return false;"><i class="fa-solid fa-wallet"></i> <span data-simple-label="Limites de Gasto" data-adv-label="Orçamentos">Limites de Gasto</span></a>
@@ -79,7 +80,6 @@
             <a href="#calendario" class="nav-item" data-page="calendario" onclick="navigate('calendario', this); return false;"><i class="fa-solid fa-calendar-days"></i> Calendário</a>
 
             <div class="nav-group-label advanced-only">Patrimônio &amp; Avançado</div>
-            <a href="#bancos" class="nav-item advanced-only" data-page="bancos" onclick="navigate('bancos', this); return false;"><i class="fa-solid fa-building-columns"></i> Open Finance &amp; API <span class="nav-pill">LAB</span></a>
             <a href="#investimentos" class="nav-item advanced-only" data-page="investimentos" onclick="navigate('investimentos', this); return false;"><i class="fa-solid fa-chart-pie"></i> Investimentos</a>
             <a href="#dividas" class="nav-item advanced-only" data-page="dividas" onclick="navigate('dividas', this); return false;"><i class="fa-solid fa-credit-card"></i> Dívidas</a>
             <a href="#relatorios" class="nav-item advanced-only" data-page="relatorios" onclick="navigate('relatorios', this); return false;"><i class="fa-solid fa-file-invoice-dollar"></i> Relatórios &amp; DRE</a>
@@ -91,7 +91,7 @@
 
             <div class="mode-upgrade-card simple-only" onclick="setExperienceMode('advanced')" role="button" tabindex="0">
                 <strong><i class="fa-solid fa-wand-magic-sparkles"></i> Quer recursos avançados?</strong>
-                Libere Investimentos, Dívidas, DRE, Open Finance e Calculadora FIRE em 1 clique.
+                Libere Investimentos, Dívidas, DRE e Calculadora FIRE em 1 clique.
             </div>
         </nav>
 
@@ -449,6 +449,7 @@
                                         <th>Data</th>
                                         <th>Status</th>
                                         <th>Valor</th>
+                                        <th>Ações</th>
                                     </tr>
                                 </thead>
                                 <tbody id="recentTransactionsBody"></tbody>
@@ -534,49 +535,40 @@
                 <div class="grid-2">
                     <!-- Gateway API Config -->
                     <div class="card">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
                             <div>
-                                <h2 style="margin-bottom:2px;"><i class="fa-solid fa-code" style="color:var(--accent); margin-right:8px;"></i>Gateway Open Finance (Simulador)</h2>
-                                <p class="subtitle">Teste conectores Pluggy, Belvo ou API Bancária em ambiente de simulação segura</p>
+                                <h2 style="margin-bottom:2px;"><i class="fa-solid fa-code" style="color:var(--accent); margin-right:8px;"></i>Gateway Open Finance &amp; API</h2>
+                                <p class="subtitle">Conecte seu backend/proxy Pluggy, Belvo, Banco Inter ou Mercado Pago</p>
                             </div>
-                            <span class="status-badge status-warning"><span class="status-dot"></span> Sandbox Local</span>
+                            <span class="status-badge status-info"><span class="status-dot"></span> API REST / HTTPS</span>
                         </div>
 
                         <div class="security-notice">
                             <i class="fa-solid fa-shield-halved"></i>
-                            <span><strong>Proteção de Credenciais:</strong> por segurança, chaves secretas (Client Secret / Tokens) <strong>nunca</strong> são salvas no navegador. Para conexões bancárias reais em produção, utilize um backend seguro ou Cloud Functions.</span>
+                            <span><strong>Proteção de Credenciais:</strong> chaves secretas (<code>Client Secret</code> / Tokens) <strong>nunca</strong> são salvas no navegador. Para sincronização automática real, configure seu endpoint proxy seguindo a aba <strong>Tutorial: API &amp; CSV</strong>.</span>
                         </div>
 
                         <div class="form-row">
                             <div class="form-group">
                                 <label>Provedor / Agregador</label>
                                 <select class="form-control" id="apiProviderSelect" onchange="onProviderChange()">
+                                    <option value="custom_proxy">Meu Backend / Proxy Próprio (Recomendado)</option>
                                     <option value="pluggy">Pluggy Open Finance Brasil</option>
                                     <option value="belvo">Belvo Open Finance</option>
                                     <option value="inter">API Direta Banco Inter (OAuth2 mTLS)</option>
                                     <option value="mercadopago">API Mercado Pago / Asaas PIX</option>
-                                    <option value="custom_proxy">Meu Backend / Proxy Próprio (Produção)</option>
-                                    <option value="sandbox">Sandbox Open Finance Brasil (Simulador)</option>
                                 </select>
                             </div>
                             <div class="form-group">
-                                <label>Ambiente</label>
-                                <select class="form-control" id="apiEnvSelect">
-                                    <option value="sandbox">Sandbox (Simulador Local)</option>
-                                    <option value="production">Produção (Requisição Real HTTP)</option>
-                                </select>
+                                <label>Endpoint Base URL</label>
+                                <input type="text" class="form-control mono" id="apiBaseUrl" value="https://seu-projeto.vercel.app/api/pluggy-auth">
                             </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label>Endpoint Base URL</label>
-                            <input type="text" class="form-control mono" id="apiBaseUrl" value="https://api.pluggy.ai/v1">
                         </div>
 
                         <div class="form-row">
                             <div class="form-group">
                                 <label>Client ID / API Key</label>
-                                <input type="text" class="form-control mono" id="apiClientId" placeholder="cli_sandbox_9f8a2c...">
+                                <input type="text" class="form-control mono" id="apiClientId" placeholder="cli_live_9f8a2c...">
                             </div>
                             <div class="form-group">
                                 <label>Client Secret (apenas sessão)</label>
@@ -603,7 +595,7 @@
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
                             <div>
                                 <h2 style="margin-bottom:2px;"><i class="fa-solid fa-file-import" style="color:var(--success); margin-right:8px;"></i>Importador de Extratos (OFX / CSV)</h2>
-                                <p class="subtitle">Compatível com Nubank (Conta e Fatura), Inter, Itaú, Bradesco, Santander, BB e C6</p>
+                                <p class="subtitle">Compatível com Santander, Nubank (Conta e Fatura), Inter, Itaú, Bradesco, BB e C6</p>
                             </div>
                             <button class="btn btn-outline btn-sm" onclick="navigate('tutorial', document.querySelector('[data-page=tutorial]'))"><i class="fa-solid fa-circle-question"></i> Como exportar?</button>
                         </div>
@@ -611,13 +603,12 @@
                         <div class="dropzone" id="statementDropzone" onclick="document.getElementById('statementFileInput').click()">
                             <i class="fa-solid fa-cloud-arrow-up"></i>
                             <div style="font-weight:700; font-size:14px; margin-bottom:4px;">Toque ou arraste seu arquivo .CSV ou .OFX aqui</div>
-                            <div style="font-size:12px; color:var(--text-sec);">Detecta automaticamente colunas, datas BR/ISO, acentos e duplicatas</div>
+                            <div style="font-size:12px; color:var(--text-sec);">Detecta débitos, créditos, faturas, datas BR/ISO, acentos e duplicatas automaticamente</div>
                             <input type="file" id="statementFileInput" accept=".ofx,.qfx,.csv,.txt" style="display:none;">
                         </div>
 
                         <div style="display:flex; gap:8px; align-items:center; margin-top:14px; flex-wrap:wrap;">
                             <button class="btn btn-outline btn-sm" onclick="downloadTemplateCSV()"><i class="fa-solid fa-file-arrow-down"></i> Baixar Modelo CSV</button>
-                            <button class="btn btn-outline btn-sm" onclick="loadSampleStatement()"><i class="fa-solid fa-wand-magic-sparkles"></i> Testar Exemplo</button>
                             <span style="font-size:12px; color:var(--text-muted);" id="statementStatusLabel">Nenhum arquivo carregado</span>
                         </div>
 
@@ -707,13 +698,21 @@
                     </select>
                 </div>
 
+                <div id="misclassifiedDebitsBanner" class="security-notice" style="display:none; background:rgba(245,158,11,0.12); border-color:rgba(245,158,11,0.35); align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <i class="fa-solid fa-triangle-exclamation" style="color:var(--warning); font-size:16px;"></i>
+                        <span id="misclassifiedDebitsText" style="color:var(--text-main);">Detectamos lançamentos de débito salvos como Entrada.</span>
+                    </div>
+                    <button class="btn btn-primary btn-sm" onclick="fixMisclassifiedDebits()"><i class="fa-solid fa-wand-magic-sparkles"></i> Mover para Despesas agora</button>
+                </div>
+
                 <div class="grid-60-40">
                     <div class="card">
                         <h2>Histórico de Recebimentos</h2>
                         <div class="table-container">
                             <table>
                                 <thead>
-                                    <tr><th>Fonte</th><th>Classificação</th><th>Categoria</th><th>Banco / Método</th><th>Data</th><th>Recorrência</th><th>Status</th><th>Valor</th><th>Ações</th></tr>
+                                    <tr><th>Fonte / Detalhes</th><th>Categoria</th><th>Data</th><th>Status</th><th>Valor</th><th>Ações</th></tr>
                                 </thead>
                                 <tbody id="incomeTableBody"></tbody>
                             </table>
@@ -791,7 +790,7 @@
                         <div class="table-container">
                             <table>
                                 <thead>
-                                    <tr><th>Descrição</th><th>Categoria</th><th>Banco / Método</th><th>Data</th><th>Recorrência</th><th>Status</th><th>Valor</th><th>Ações</th></tr>
+                                    <tr><th>Descrição / Detalhes</th><th>Categoria</th><th>Data</th><th>Status</th><th>Valor</th><th>Ações</th></tr>
                                 </thead>
                                 <tbody id="expenseTableBody"></tbody>
                             </table>
@@ -1167,7 +1166,7 @@
                             </div>
                             <div class="header-btn-group" style="margin-top:14px;">
                                 <button class="btn btn-outline btn-sm" onclick="downloadTemplateCSV()"><i class="fa-solid fa-download"></i> Baixar arquivo .CSV pronto</button>
-                                <button class="btn btn-primary btn-sm" onclick="openCsvImporterFromTutorial(true)"><i class="fa-solid fa-play"></i> Testar no Importador agora</button>
+                                <button class="btn btn-primary btn-sm" onclick="openCsvImporterFromTutorial()"><i class="fa-solid fa-file-import"></i> Abrir Importador CSV/OFX</button>
                             </div>
                         </div>
                     </div>
@@ -1481,12 +1480,8 @@
             </div>
         </div>
         <div class="toggle-row" style="padding:8px 0;">
-            <div class="toggle-row-text"><strong>Sincronização Automática</strong><span>Atualizar saldo ao abrir o dashboard</span></div>
+            <div class="toggle-row-text"><strong>Sincronização Automática</strong><span>Atualizar saldo via backend quando configurado</span></div>
             <label class="switch"><input type="checkbox" id="bankAutoSync" checked><span class="slider"></span></label>
-        </div>
-        <div class="toggle-row" id="bankImportInitialWrap" style="padding:8px 0;">
-            <div class="toggle-row-text"><strong>Puxar transações iniciais via API</strong><span>Sincronizar lançamentos recentes ao conectar</span></div>
-            <label class="switch"><input type="checkbox" id="bankImportInitialTxs" checked><span class="slider"></span></label>
         </div>
         <div style="display: flex; gap: 12px; margin-top: 14px;">
             <button class="btn btn-outline" style="flex: 1; justify-content: center;" onclick="closeBankModal()">Cancelar</button>
@@ -1503,11 +1498,13 @@
             <button class="close-modal" onclick="closeTransactionModal()"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <input type="hidden" id="transactionId">
+        <input type="hidden" id="transactionParentRecurringId">
         <div class="type-toggle" id="typeToggle">
             <label class="checked" onclick="setTransactionType('receita')"><input type="radio" name="tType" value="receita" checked><span><i class="fa-solid fa-arrow-trend-up"></i> Recebi (Entrada)</span></label>
             <label onclick="setTransactionType('despesa')"><input type="radio" name="tType" value="despesa"><span><i class="fa-solid fa-arrow-trend-down"></i> Gastei (Saída)</span></label>
         </div>
         <div class="preset-chips" id="txPresetChips"></div>
+        <div id="txRecurringHint" class="security-notice" style="display:none; margin:12px 0 0; padding:9px 12px; font-size:12px;"></div>
         <div class="form-group" style="margin-top: 14px;">
             <label>O que foi? (Descrição)</label>
             <input type="text" class="form-control" id="tDescricao" placeholder="Ex: Salário, Supermercado, Aluguel...">
@@ -1524,7 +1521,7 @@
         </div>
         <div class="form-group">
             <label>Categoria</label>
-            <select class="form-control" id="tCategoria">
+            <select class="form-control" id="tCategoria" onchange="onTransactionCategoryChange()">
                 <option value="Salário">Salário</option>
                 <option value="Pró-labore / PJ">Pró-labore / PJ</option>
                 <option value="Freelance / Consultoria">Freelance / Consultoria</option>

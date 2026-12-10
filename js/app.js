@@ -251,7 +251,7 @@ function applyExperienceModeUI() {
 
     // If user switched to simple mode while viewing an advanced-only page, go to Dashboard
     const activePage = document.querySelector('.page.active');
-    const advancedPages = ['bancos', 'investimentos', 'dividas', 'relatorios', 'simulacoes'];
+    const advancedPages = ['investimentos', 'dividas', 'relatorios', 'simulacoes'];
     if (mode === 'simple' && activePage && advancedPages.includes(activePage.id)) {
         navigate('dashboard', document.querySelector('.nav-item[data-page="dashboard"]'));
     }
@@ -1229,24 +1229,42 @@ async function loadTransactions() {
     raw.sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')));
 
     const extras = [];
+    // Gera projeções mensais para o mês selecionado e os 5 meses anteriores (para gráficos e resumo)
+    const targetMonths = [];
+    for (let i = 5; i >= 0; i--) {
+        const d = new Date(selectedYear, selectedMonth - i, 1);
+        targetMonths.push({ yr: d.getFullYear(), mo: d.getMonth() });
+    }
+
     raw.forEach(t => {
         if (t.recorrencia !== 'Mensal') return;
         const orig = parseTxDate(t.data);
         const origDay = Math.min(28, orig.getDate());
-        const monthsSince = (selectedYear - orig.getFullYear()) * 12 + (selectedMonth - orig.getMonth());
-        if (monthsSince <= 0) return;
-        const alreadyExists = raw.some(e => {
-            const ed = parseTxDate(e.data);
-            return e.tipo === t.tipo && e.descricao === t.descricao && ed.getMonth() === selectedMonth && ed.getFullYear() === selectedYear;
-        });
-        if (alreadyExists) return;
-        const virtualDate = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-${String(origDay).padStart(2, '0')}`;
-        extras.push({
-            ...t,
-            id: 'virt_' + t.id,
-            data: virtualDate,
-            status: 'Pendente',
-            virtual: true
+
+        targetMonths.forEach(({ yr, mo }) => {
+            const monthsSince = (yr - orig.getFullYear()) * 12 + (mo - orig.getMonth());
+            if (monthsSince <= 0) return;
+
+            const alreadyExists = raw.some(e => {
+                const ed = parseTxDate(e.data);
+                if (ed.getMonth() !== mo || ed.getFullYear() !== yr) return false;
+                if (e.parentRecurringId && e.parentRecurringId === t.id) return true;
+                return e.tipo === t.tipo && normalizeStr(e.descricao) === normalizeStr(t.descricao);
+            });
+            if (alreadyExists) return;
+
+            const virtualDate = `${yr}-${String(mo + 1).padStart(2, '0')}-${String(origDay).padStart(2, '0')}`;
+            // Receitas mensais (como Salário) entram automaticamente como recebidas (Confirmado) todo mês,
+            // podendo ser editadas naquele mês caso o valor varie!
+            const autoConfirmed = t.tipo === 'receita';
+            extras.push({
+                ...t,
+                id: `virt_${t.id}_${yr}_${mo + 1}`,
+                parentRecurringId: t.id,
+                data: virtualDate,
+                status: autoConfirmed ? 'Confirmado' : 'Pendente',
+                virtual: true
+            });
         });
     });
 
@@ -1337,9 +1355,6 @@ function openCsvImporterFromTutorial(loadExample = false) {
 }
 
 function openApiConfigFromTutorial() {
-    if (userPrefs.experienceMode !== 'advanced') {
-        setExperienceMode('advanced', true);
-    }
     navigate('bancos', document.querySelector('.nav-item[data-page="bancos"]'));
     setTimeout(() => {
         const el = document.getElementById('apiProviderSelect');
@@ -1549,14 +1564,14 @@ async function renderDashboard() {
         strip.appendChild(addBtn);
     }
 
-    // Recent Transactions
+    // Recent Transactions (com edição e exclusão direta!)
     const recentBody = document.getElementById('recentTransactionsBody');
     if (recentBody) {
         recentBody.innerHTML = '';
         if (!transactions.length) {
             recentBody.innerHTML = `
                 <tr>
-                    <td colspan="6" style="text-align:center; padding:32px 16px; color:var(--text-sec); white-space:normal;">
+                    <td colspan="7" style="text-align:center; padding:32px 16px; color:var(--text-sec); white-space:normal;">
                         <div style="font-size:22px; color:var(--accent); margin-bottom:8px;"><i class="fa-solid fa-seedling"></i></div>
                         <strong style="display:block; color:var(--text-main); margin-bottom:4px;">Nenhum lançamento ainda</strong>
                         <span style="display:block; font-size:12.5px; margin-bottom:12px;">Comece anotando seu salário ou seu primeiro gasto — leva menos de 10 segundos.</span>
@@ -1565,11 +1580,17 @@ async function renderDashboard() {
                 </tr>
             `;
         } else {
-            transactions.slice(0, 8).forEach(t => {
+            transactions.slice(0, 10).forEach(t => {
                 const isIncome = t.tipo === 'receita';
                 const st = t.status || 'Confirmado';
                 const stClass = st === 'Confirmado' ? 'status-success' : 'status-warning';
                 const row = document.createElement('tr');
+                row.style.cursor = 'pointer';
+                row.title = 'Clique para editar valor, tipo ou categoria';
+                row.onclick = (e) => {
+                    if (e.target.closest('button')) return;
+                    editTransaction(t.id);
+                };
                 row.innerHTML = `
                     <td><i class="fa-solid fa-${isIncome ? 'arrow-trend-up' : 'arrow-trend-down'}" style="color:${isIncome ? 'var(--success)' : 'var(--error)'}; margin-right:8px;"></i>${esc(t.descricao)}</td>
                     <td><span class="tag">${esc(t.categoria)}</span></td>
@@ -1577,6 +1598,10 @@ async function renderDashboard() {
                     <td>${formatDate(t.data)}</td>
                     <td><span class="status-badge ${stClass}">${esc(st)}</span></td>
                     <td class="sensitive-val" style="color:${isIncome ? 'var(--success)' : 'var(--error)'}; font-weight:700;">${isIncome ? '+ ' : '- '}${formatMoney(t.valor)}</td>
+                    <td>
+                        <button class="action-btn" onclick="editTransaction('${esc(t.id)}')" title="Editar lançamento"><i class="fa-solid fa-pen-to-square"></i></button>
+                        <button class="action-btn danger" onclick="deleteTransaction('${esc(t.id)}')" title="Excluir"><i class="fa-solid fa-trash-can"></i></button>
+                    </td>
                 `;
                 recentBody.appendChild(row);
             });
@@ -1757,43 +1782,38 @@ function clearApiConsole() {
 function onProviderChange() {
     const p = document.getElementById('apiProviderSelect')?.value;
     const baseInput = document.getElementById('apiBaseUrl');
-    const envSel = document.getElementById('apiEnvSelect');
     if (!baseInput) return;
     const urls = {
-        pluggy: 'https://api.pluggy.ai/v1',
-        belvo: 'https://sandbox.belvo.com/api',
-        inter: 'https://cdpj.partners.bancointer.com.br/banking/v2',
-        mercadopago: 'https://api.mercadopago.com/v1',
         custom_proxy: 'https://seu-projeto.vercel.app/api/pluggy-auth',
-        sandbox: 'https://openfinance.sandbox.bcb.gov.br/open-banking'
+        pluggy: 'https://api.pluggy.ai/v1',
+        belvo: 'https://api.belvo.com/api',
+        inter: 'https://cdpj.partners.bancointer.com.br/banking/v2',
+        mercadopago: 'https://api.mercadopago.com/v1'
     };
-    baseInput.value = urls[p] || urls.pluggy;
-    if (p === 'custom_proxy' && envSel) envSel.value = 'production';
-    if (p === 'sandbox' && envSel) envSel.value = 'sandbox';
+    baseInput.value = urls[p] || urls.custom_proxy;
 }
 
 function loadApiGatewayConfigUI() {
     const key = 'aureon_api_gateway_' + currentProfileId;
     const saved = JSON.parse(localStorage.getItem(key) || 'null');
     if (saved) {
-        if (document.getElementById('apiProviderSelect')) document.getElementById('apiProviderSelect').value = saved.provider || 'pluggy';
-        if (document.getElementById('apiEnvSelect')) document.getElementById('apiEnvSelect').value = saved.env || 'sandbox';
-        if (document.getElementById('apiBaseUrl')) document.getElementById('apiBaseUrl').value = saved.baseUrl || 'https://api.pluggy.ai/v1';
+        const prov = saved.provider === 'sandbox' ? 'custom_proxy' : (saved.provider || 'custom_proxy');
+        if (document.getElementById('apiProviderSelect')) document.getElementById('apiProviderSelect').value = prov;
+        if (document.getElementById('apiBaseUrl')) document.getElementById('apiBaseUrl').value = saved.baseUrl || 'https://seu-projeto.vercel.app/api/pluggy-auth';
         if (document.getElementById('apiClientId')) document.getElementById('apiClientId').value = saved.clientId || '';
         if (document.getElementById('apiClientSecret')) document.getElementById('apiClientSecret').value = sessionApiSecret || '';
         if (document.getElementById('apiWebhookUrl')) document.getElementById('apiWebhookUrl').value = saved.webhookUrl || 'https://aureon.app/api/webhooks/open-finance';
     }
     const consoleEl = document.getElementById('apiConsoleLog');
     if (consoleEl && !consoleEl.children.length) {
-        appendApiLog('Gateway Open Finance Aureon pronto. Em Sandbox simula localmente; em Produção testa seu Backend Proxy real.', 'ok');
-        appendApiLog('Dica: veja o passo a passo completo na aba "Tutorial: API & CSV" ou importe seu extrato CSV/OFX ao lado.', 'info');
+        appendApiLog('Gateway Open Finance pronto. Configure a URL do seu Backend Proxy para conexões automáticas.', 'ok');
+        appendApiLog('Para importar extratos agora mesmo sem backend, use o Importador CSV/OFX ao lado.', 'info');
     }
 }
 
 function saveApiGatewayConfig() {
     const cfg = {
         provider: document.getElementById('apiProviderSelect').value,
-        env: document.getElementById('apiEnvSelect').value,
         baseUrl: document.getElementById('apiBaseUrl').value.trim(),
         clientId: document.getElementById('apiClientId').value.trim(),
         webhookUrl: document.getElementById('apiWebhookUrl').value.trim()
@@ -1801,15 +1821,13 @@ function saveApiGatewayConfig() {
     sessionApiSecret = document.getElementById('apiClientSecret').value.trim();
     localStorage.setItem('aureon_api_gateway_' + currentProfileId, JSON.stringify(cfg));
     localStorage.removeItem('nexus_api_gateway_' + currentProfileId);
-    appendApiLog(`Configuração [${cfg.provider.toUpperCase()} - ${cfg.env}] salva (Client Secret mantido apenas em memória).`, 'ok');
+    appendApiLog(`Configuração [${cfg.provider.toUpperCase()}] salva (Client Secret mantido apenas em memória).`, 'ok');
     showToast('Configurações salvas sem expor segredos no navegador.', 'success');
 }
 
 async function testApiHandshake() {
     const provider = document.getElementById('apiProviderSelect').value;
-    const env = document.getElementById('apiEnvSelect').value;
     const baseUrl = document.getElementById('apiBaseUrl').value.trim();
-    const clientId = document.getElementById('apiClientId').value.trim() || 'sandbox_client_id';
     const statusEl = document.getElementById('kpiGatewayStatus');
     const trendEl = document.getElementById('kpiGatewayTrend');
 
@@ -1819,22 +1837,7 @@ async function testApiHandshake() {
         return;
     }
 
-    // Modo Sandbox / Simulador local
-    if (env === 'sandbox' || provider === 'sandbox') {
-        appendApiLog(`[SANDBOX] POST ${baseUrl}/auth/token (client_id=${clientId})...`, 'info');
-        if (statusEl) statusEl.textContent = 'Simulando...';
-        await new Promise(r => setTimeout(r, 480));
-        appendApiLog(`[SANDBOX] HTTP 200 OK — Fluxo OAuth2 simulado com sucesso.`, 'ok');
-        await new Promise(r => setTimeout(r, 300));
-        appendApiLog(`[SANDBOX] Para conexão real com seu banco, selecione "Meu Backend / Proxy Próprio" e veja a aba Tutorial.`, 'info');
-        if (statusEl) statusEl.textContent = 'Sandbox Ativo';
-        if (trendEl) trendEl.textContent = `Simulador: ${provider.toUpperCase()}`;
-        showToast(`Simulação ${provider.toUpperCase()} concluída!`, 'success');
-        return;
-    }
-
-    // Modo Produção: tentativa de conexão HTTP real (ex.: Backend Proxy do usuário)
-    appendApiLog(`[PRODUÇÃO] Testando conexão HTTP real em ${baseUrl}...`, 'info');
+    appendApiLog(`Testando conexão HTTP real em ${baseUrl}...`, 'info');
     if (statusEl) statusEl.textContent = 'Conectando...';
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 7000);
@@ -1848,7 +1851,7 @@ async function testApiHandshake() {
         if (res.ok) {
             appendApiLog(`HTTP ${res.status} OK — Endpoint respondeu com sucesso!`, 'ok');
             if (statusEl) statusEl.textContent = 'Conectado';
-            if (trendEl) trendEl.textContent = `Produção (${provider.toUpperCase()})`;
+            if (trendEl) trendEl.textContent = `Ativo (${provider.toUpperCase()})`;
             showToast(`Conexão real estabelecida (HTTP ${res.status})!`, 'success');
         } else {
             appendApiLog(`HTTP ${res.status} (${res.statusText}) — O servidor respondeu, mas recusou a autenticação/rota.`, 'warn');
@@ -1871,41 +1874,14 @@ async function syncBankAccount(bankId) {
     const bank = banks.find(b => b.id === bankId);
     if (!bank) return;
 
-    appendApiLog(`Verificando sincronização: ${bank.instituicao} (${bank.agenciaConta || bank.id})...`, 'info');
-    await new Promise(r => setTimeout(r, 380));
-
+    appendApiLog(`Verificando conta: ${bank.instituicao} (${bank.agenciaConta || bank.id})...`, 'info');
     bank.lastSync = new Date().toISOString();
     bank.status = 'Conectada';
 
-    if (isDemoMode) {
-        // Apenas no Modo Demo gera exemplo didático de conciliação
-        const delta = parseFloat((Math.random() * 35 + 5).toFixed(2));
-        bank.saldo = parseFloat(((parseFloat(bank.saldo) || 0) + delta).toFixed(2));
-        await upsertDoc('banks', bank);
-        await upsertDoc('transactions', {
-            tipo: 'receita',
-            classificacao: 'Passiva',
-            descricao: `[Demo] Rendimento — ${bank.instituicao}`,
-            valor: delta,
-            data: new Date().toISOString().split('T')[0],
-            categoria: 'Rendimentos Renda Fixa',
-            conta: bank.instituicao,
-            metodo: 'Crédito em Conta',
-            recorrencia: 'Única',
-            status: 'Confirmado',
-            source: 'Demo Sync'
-        });
-        appendApiLog(`[DEMO] Saldo atualizado: ${formatMoney(bank.saldo)} (+${formatMoney(delta)} exemplo simulado)`, 'ok');
-        invalidateAndRefreshCurrent();
-        showToast(`[Modo Demo] ${bank.instituicao} sincronizado (+${formatMoney(delta)})!`, 'success');
-        return;
-    }
-
-    // Em conta real (Firebase): nunca inventa valores falsos aleatórios
     await upsertDoc('banks', bank);
-    appendApiLog(`[CONTA REAL] ${bank.instituicao} verificada (saldo mantido: ${formatMoney(bank.saldo)}). Para importar lançamentos reais, use o Importador CSV/OFX ou configure um Proxy Open Finance.`, 'ok');
+    appendApiLog(`[${bank.instituicao}] Conta verificada (saldo mantido: ${formatMoney(bank.saldo)}). Para importar lançamentos, suba o extrato CSV/OFX ao lado.`, 'ok');
     invalidateAndRefreshCurrent();
-    showToast(`${bank.instituicao} atualizada! Para trazer lançamentos reais, importe o CSV/OFX.`, 'info');
+    showToast(`${bank.instituicao} verificada! Importe seu extrato CSV/OFX para conciliar lançamentos.`, 'info');
 }
 
 async function syncAllBanks() {
@@ -2015,15 +1991,40 @@ function normalizeStr(s) {
         .trim();
 }
 
+function isLikelyDebitDescription(desc) {
+    const d = normalizeStr(desc);
+    if (!d) return false;
+    // Se tiver indicação explícita de entrada/estorno/reembolso, não força débito
+    if (
+        d.includes('estorno') || d.includes('reembolso') || d.includes('devolucao') ||
+        d.includes('pix recebido') || d.includes('transf recebida') || d.includes('transferencia recebida') ||
+        d.includes('ted recebida') || d.includes('credito em conta') || d.includes('deposito') ||
+        d.includes('resgate') || d.includes('salario') || d.includes('dividendo') || d.includes('rendimento')
+    ) {
+        return false;
+    }
+    return (
+        d.includes('debito') || d.includes('deb aut') || d.includes('visa electron') ||
+        d.includes('elo debito') || d.includes('maestro') || d.includes('compra no debito') ||
+        d.includes('compra cartao') || d.includes('compra ') || d.startsWith('compra') ||
+        d.includes('pagamento') || d.includes('pagto') || d.includes('pgto') ||
+        d.includes('boleto') || d.includes('pix enviado') || d.includes('transf enviada') ||
+        d.includes('transferencia enviada') || d.includes('ted enviada') || d.includes('doc enviado') ||
+        d.includes('saque') || d.includes('tarifa') || d.includes('anuidade') ||
+        d.includes('fatura') || d.includes('iof') || d.includes('encargo')
+    );
+}
+
 function autoCategorize(desc, tipo) {
     const d = normalizeStr(desc);
     if (tipo === 'receita') {
         if (d.includes('dividendo') || d.includes('fii') || d.includes('jcp') || d.includes('provento')) return { cat: 'Dividendos / JCP', cls: 'Passiva' };
         if (d.includes('rendimento') || d.includes('cdb') || d.includes('selic') || d.includes('juros') || d.includes('cashback') || d.includes('tesouro')) return { cat: 'Rendimentos Renda Fixa', cls: 'Passiva' };
         if (d.includes('alug')) return { cat: 'Aluguéis / FIIs', cls: 'Passiva' };
+        if (d.includes('salario') || d.includes('folha') || d.includes('holerite') || d.includes('remuneracao') || d.includes('13o') || d.includes('ferias') || d.includes('adiantamento')) return { cat: 'Salário', cls: 'Ativa' };
         if (d.includes('consultoria') || d.includes('pj') || d.includes('saas') || d.includes('pro-labore') || d.includes('prolabore')) return { cat: 'Pró-labore / PJ', cls: 'Ativa' };
         if (d.includes('freela') || d.includes('servico') || d.includes('pix recebido')) return { cat: 'Freelance / Consultoria', cls: 'Ativa' };
-        return { cat: 'Salário', cls: 'Ativa' };
+        return { cat: 'Outros', cls: 'Ativa' };
     }
     if (d.includes('uber') || d.includes('99') || d.includes('posto') || d.includes('shell') || d.includes('ipiranga') || d.includes('gasolina') || d.includes('combustivel') || d.includes('estacionamento') || d.includes('pedagio') || d.includes('metro') || d.includes('onibus')) return { cat: 'Transporte' };
     if (d.includes('mercado') || d.includes('ifood') || d.includes('rappi') || d.includes('restaurante') || d.includes('carrefour') || d.includes('assai') || d.includes('atacadao') || d.includes('padaria') || d.includes('acougue') || d.includes('hortifruti') || d.includes('lanche') || d.includes('cafe') || d.includes('pao de acucar')) return { cat: 'Alimentação' };
@@ -2033,7 +2034,7 @@ function autoCategorize(desc, tipo) {
     if (d.includes('farmacia') || d.includes('drogaria') || d.includes('droga') || d.includes('saude') || d.includes('medico') || d.includes('hospital') || d.includes('unimed') || d.includes('exame') || d.includes('dentista') || d.includes('academia')) return { cat: 'Saúde' };
     if (d.includes('escola') || d.includes('faculdade') || d.includes('curso') || d.includes('udemy') || d.includes('alura') || d.includes('livro')) return { cat: 'Educação' };
     if (d.includes('netflix') || d.includes('spotify') || d.includes('cinema') || d.includes('ingresso') || d.includes('bar ') || d.includes('viagem') || d.includes('hotel') || d.includes('airbnb') || d.includes('steam') || d.includes('prime')) return { cat: 'Lazer' };
-    if (d.includes('fatura') || d.includes('cartao')) return { cat: 'Cartão' };
+    if (d.includes('fatura') || d.includes('cartao') || d.includes('visa electron') || d.includes('maestro') || d.includes('elo debito') || d.includes('debito')) return { cat: 'Cartão' };
     return { cat: 'Outros' };
 }
 
@@ -2131,9 +2132,10 @@ function parseStatementText(rawText) {
             if (rawAmt > 0 && (trnType === 'DEBIT' || trnType === 'PAYMENT' || trnType === 'FEE')) {
                 rawAmt = -rawAmt;
             }
-            const tipo = rawAmt >= 0 ? 'receita' : 'despesa';
             const isoDate = (dtMatch && parseFlexibleDate(dtMatch[1])) || new Date().toISOString().split('T')[0];
             const desc = decodeXmlEntities((memoMatch ? memoMatch[1] : 'Lançamento OFX').trim());
+            let tipo = rawAmt >= 0 ? 'receita' : 'despesa';
+            if (tipo === 'receita' && isLikelyDebitDescription(desc)) tipo = 'despesa';
             const catInfo = autoCategorize(desc, tipo);
             rows.push({
                 data: isoDate,
@@ -2252,6 +2254,9 @@ function parseStatementText(rawText) {
         if (detectedCardBill) {
             // Na fatura de cartão (ex.: Nubank), compras vêm positivas e estornos/pagamentos vêm negativos
             tipo = rawAmt >= 0 ? 'despesa' : 'receita';
+        } else if (tipo === 'receita' && isLikelyDebitDescription(desc)) {
+            // Bancos como Santander frequentemente exportam "Debito visa electron" sem sinal negativo
+            tipo = 'despesa';
         }
         const catInfo = autoCategorize(desc, tipo);
         rows.push({
@@ -2419,11 +2424,44 @@ function setIncomeFilter(cls, btn) {
     renderReceitas();
 }
 
+async function fixMisclassifiedDebits() {
+    const raw = await fetchCollection('transactions');
+    const bad = raw.filter(t => t.tipo === 'receita' && isLikelyDebitDescription(t.descricao));
+    if (!bad.length) {
+        showToast('Nenhum lançamento de débito incorreto encontrado.', 'info');
+        return;
+    }
+    for (const t of bad) {
+        const catInfo = autoCategorize(t.descricao, 'despesa');
+        await upsertDoc('transactions', {
+            id: t.id,
+            tipo: 'despesa',
+            classificacao: '',
+            categoria: catInfo.cat
+        });
+    }
+    invalidateAndRefreshCurrent();
+    showToast(`${bad.length} débito(s) movido(s) de Entradas para Despesas com sucesso!`, 'success');
+}
+
 async function renderReceitas() {
     const transactions = await loadTransactions();
     const allIncomes = transactions.filter(t => t.tipo === 'receita');
     const monthIncomes = getMonthTransactions(allIncomes);
     const monthConfirmed = monthIncomes.filter(t => (t.status || 'Confirmado') === 'Confirmado');
+
+    // Alerta de correção em 1 clique caso existam débitos importados como receita
+    const misclassified = allIncomes.filter(t => !t.virtual && isLikelyDebitDescription(t.descricao));
+    const fixBanner = document.getElementById('misclassifiedDebitsBanner');
+    const fixText = document.getElementById('misclassifiedDebitsText');
+    if (fixBanner && fixText) {
+        if (misclassified.length > 0) {
+            fixBanner.style.display = 'flex';
+            fixText.innerHTML = `Encontramos <strong>${misclassified.length} lançamento(s) de débito</strong> (ex.: "${esc(misclassified[0].descricao)}") salvos como Entrada. Deseja mover todos para <strong>Despesas</strong> automaticamente?`;
+        } else {
+            fixBanner.style.display = 'none';
+        }
+    }
 
     const total = monthConfirmed.reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
     const ativa = monthConfirmed.filter(t => !isPassiveIncome(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
@@ -2453,26 +2491,36 @@ async function renderReceitas() {
         const st = t.status || 'Confirmado';
         const stClass = st === 'Confirmado' ? 'status-success' : 'status-warning';
         const cls = isPassiveIncome(t) ? 'Passiva' : 'Ativa';
+        const recTag = t.recorrencia === 'Mensal' ? ' · Mensal' : '';
         const tr = document.createElement('tr');
+        tr.style.cursor = 'pointer';
+        tr.title = 'Clique para editar valor, categoria ou tipo';
+        tr.onclick = (e) => {
+            if (e.target.closest('button')) return;
+            editTransaction(t.id);
+        };
         tr.innerHTML = `
-            <td>${esc(t.descricao)}</td>
-            <td><span class="tag ${cls === 'Passiva' ? 'tag-passive' : 'tag-active'}">${cls}</span></td>
+            <td>
+                <div style="font-weight:600; color:var(--text-main);">${esc(t.descricao)}</div>
+                <div style="font-size:11.5px; color:var(--text-sec); margin-top:2px;">
+                    <span class="tag ${cls === 'Passiva' ? 'tag-passive' : 'tag-active'}" style="padding:1px 6px; font-size:10.5px;">${cls}</span>
+                    ${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}${recTag}
+                </div>
+            </td>
             <td><span class="tag">${esc(t.categoria)}</span></td>
-            <td><span style="font-size:12px; color:var(--text-sec);">${esc(t.conta || '—')} · ${esc(t.metodo || 'PIX')}</span></td>
             <td>${formatDate(t.data)}</td>
-            <td>${esc(t.recorrencia || 'Única')}</td>
             <td><span class="status-badge ${stClass}">${esc(st)}</span></td>
             <td class="sensitive-val" style="color:var(--success); font-weight:700;">${formatMoney(t.valor)}</td>
             <td>
                 ${st === 'Pendente' ? `<button class="action-btn success" onclick="confirmTransaction('${esc(t.id)}')" title="Confirmar recebimento"><i class="fa-solid fa-check"></i></button>` : ''}
-                <button class="action-btn" onclick="editTransaction('${esc(t.id)}')" title="Editar"><i class="fa-solid fa-pen-to-square"></i></button>
+                <button class="action-btn" onclick="editTransaction('${esc(t.id)}')" title="Editar valor / categoria"><i class="fa-solid fa-pen-to-square"></i></button>
                 <button class="action-btn danger" onclick="deleteTransaction('${esc(t.id)}')" title="Excluir"><i class="fa-solid fa-trash-can"></i></button>
             </td>
         `;
         tbody.appendChild(tr);
     });
     if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:28px; color:var(--text-sec);">Nenhuma receita encontrada neste período/filtro.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:28px; color:var(--text-sec);">Nenhuma receita encontrada neste período/filtro.</td></tr>';
     }
 
     const srcMap = {};
@@ -2536,25 +2584,33 @@ async function renderDespesas() {
     filtered.forEach(t => {
         const st = t.status || 'Confirmado';
         const stClass = st === 'Confirmado' ? 'status-success' : 'status-warning';
+        const recTag = t.recorrencia === 'Mensal' ? ' · Mensal' : '';
         const tr = document.createElement('tr');
+        tr.style.cursor = 'pointer';
+        tr.title = 'Clique para editar valor, categoria ou tipo';
+        tr.onclick = (e) => {
+            if (e.target.closest('button')) return;
+            editTransaction(t.id);
+        };
         tr.innerHTML = `
-            <td>${esc(t.descricao)}</td>
+            <td>
+                <div style="font-weight:600; color:var(--text-main);">${esc(t.descricao)}</div>
+                <div style="font-size:11.5px; color:var(--text-sec); margin-top:2px;">${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}${recTag}</div>
+            </td>
             <td><span class="tag">${esc(t.categoria)}</span></td>
-            <td><span style="font-size:12px; color:var(--text-sec);">${esc(t.conta || '—')} · ${esc(t.metodo || 'PIX')}</span></td>
             <td>${formatDate(t.data)}</td>
-            <td>${esc(t.recorrencia || 'Única')}</td>
             <td><span class="status-badge ${stClass}">${esc(st)}</span></td>
             <td class="sensitive-val" style="color:var(--error); font-weight:700;">${formatMoney(t.valor)}</td>
             <td>
                 ${st === 'Pendente' ? `<button class="action-btn success" onclick="confirmTransaction('${esc(t.id)}')" title="Marcar como paga"><i class="fa-solid fa-check"></i></button>` : ''}
-                <button class="action-btn" onclick="editTransaction('${esc(t.id)}')" title="Editar"><i class="fa-solid fa-pen-to-square"></i></button>
+                <button class="action-btn" onclick="editTransaction('${esc(t.id)}')" title="Editar valor / categoria"><i class="fa-solid fa-pen-to-square"></i></button>
                 <button class="action-btn danger" onclick="deleteTransaction('${esc(t.id)}')" title="Excluir"><i class="fa-solid fa-trash-can"></i></button>
             </td>
         `;
         tbody.appendChild(tr);
     });
     if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:28px; color:var(--text-sec);">Nenhuma despesa encontrada neste período/filtro.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:28px; color:var(--text-sec);">Nenhuma despesa encontrada neste período/filtro.</td></tr>';
     }
 
     destroyChart('expenseBreakdownChart');
@@ -3222,7 +3278,6 @@ function calcularFIRE() {
 async function openBankModal(editId) {
     document.getElementById('bankModal').classList.add('open');
     document.getElementById('bankId').value = editId || '';
-    const importWrap = document.getElementById('bankImportInitialWrap');
 
     if (editId) {
         const banks = await loadBanks();
@@ -3237,7 +3292,6 @@ async function openBankModal(editId) {
             document.getElementById('bankApiKey').value = b.apiKey || '';
             document.getElementById('bankAutoSync').checked = b.autoSync !== false;
         }
-        if (importWrap) importWrap.style.display = 'none';
     } else {
         document.getElementById('bankModalTitle').textContent = 'Conectar Instituição Bancária (API)';
         document.getElementById('bankInstitution').value = 'BTG Pactual';
@@ -3247,7 +3301,6 @@ async function openBankModal(editId) {
         document.getElementById('bankBalance').value = '';
         document.getElementById('bankApiKey').value = '';
         document.getElementById('bankAutoSync').checked = true;
-        if (importWrap) importWrap.style.display = 'flex';
     }
 }
 
@@ -3264,7 +3317,6 @@ async function saveBankConnection() {
     const saldo = parseFloat(document.getElementById('bankBalance').value) || 0;
     const apiKey = document.getElementById('bankApiKey').value.trim() || ('of_' + Math.random().toString(36).slice(2, 10));
     const autoSync = document.getElementById('bankAutoSync').checked;
-    const importInitial = !id && document.getElementById('bankImportInitialTxs')?.checked;
 
     const payload = {
         instituicao,
@@ -3281,27 +3333,10 @@ async function saveBankConnection() {
 
     await upsertDoc('banks', payload);
 
-    if (importInitial) {
-        const today = new Date().toISOString().split('T')[0];
-        await upsertDoc('transactions', {
-            tipo: 'receita',
-            classificacao: 'Passiva',
-            descricao: `Saldo Inicial / Rendimento — ${instituicao}`,
-            valor: parseFloat((saldo * 0.009).toFixed(2)) || 120,
-            data: today,
-            categoria: 'Rendimentos Renda Fixa',
-            conta: instituicao,
-            metodo: 'Crédito em Conta',
-            recorrencia: 'Mensal',
-            status: 'Confirmado',
-            source: 'Open Finance API'
-        });
-    }
-
     closeBankModal();
-    appendApiLog(`POST /open-finance/connections -> 201 Created [${instituicao} | ${metodo}]`, 'ok');
+    appendApiLog(`Conta salva [${instituicao} | ${metodo}]`, 'ok');
     invalidateAndRefreshCurrent();
-    showToast(`${instituicao} conectada via ${metodo}!`, 'success');
+    showToast(`${instituicao} conectada com sucesso!`, 'success');
 }
 
 function deleteBankConnection(id) {
@@ -3364,6 +3399,7 @@ function applyTxPreset(preset) {
     if (catEl) catEl.value = preset.cat;
     if (clsEl && preset.cls) clsEl.value = preset.cls;
     if (recEl && preset.rec) recEl.value = preset.rec;
+    updateTxRecurringHint(false);
     if (valEl) valEl.focus();
 }
 
@@ -3385,25 +3421,64 @@ function toggleTxAdvancedFields(forceOpen) {
         : '<i class="fa-solid fa-sliders"></i> Mais opções (conta, recorrência, pagamento, status)';
 }
 
+function updateTxRecurringHint(isVirtualOverride = false) {
+    const hint = document.getElementById('txRecurringHint');
+    if (!hint) return;
+    const cat = document.getElementById('tCategoria')?.value || '';
+    const rec = document.getElementById('tRecorrencia')?.value || 'Única';
+    const tipo = document.querySelector('#typeToggle input:checked')?.value || 'receita';
+
+    if (isVirtualOverride) {
+        hint.style.display = 'flex';
+        hint.innerHTML = '<i class="fa-solid fa-calendar-check"></i><span><strong>Ajuste mensal:</strong> você está editando apenas este mês (útil quando o salário varia). Os próximos meses continuam com o valor padrão.</span>';
+    } else if (tipo === 'receita' && (cat === 'Salário' || rec === 'Mensal')) {
+        hint.style.display = 'flex';
+        hint.innerHTML = '<i class="fa-solid fa-repeat"></i><span><strong>Salário / Renda Mensal:</strong> entrará automaticamente como <strong>Confirmado (recebido)</strong> todo mês — e você poderá editar o valor de qualquer mês se variar.</span>';
+    } else {
+        hint.style.display = 'none';
+    }
+}
+
+function onTransactionCategoryChange() {
+    const cat = document.getElementById('tCategoria')?.value || '';
+    const tipo = document.querySelector('#typeToggle input:checked')?.value || 'receita';
+    const isEditing = !!document.getElementById('transactionId')?.value || !!document.getElementById('transactionParentRecurringId')?.value;
+    if (!isEditing && tipo === 'receita' && cat === 'Salário') {
+        const recEl = document.getElementById('tRecorrencia');
+        const stEl = document.getElementById('tStatus');
+        if (recEl) recEl.value = 'Mensal';
+        if (stEl) stEl.value = 'Confirmado';
+    }
+    updateTxRecurringHint(!!document.getElementById('transactionParentRecurringId')?.value);
+}
+
 async function openTransactionModal(type, editId, editData) {
     document.getElementById('transactionModal').classList.add('open');
-    document.getElementById('transactionId').value = editId || '';
+    const isVirtual = !!(editData && editData.virtual);
+    document.getElementById('transactionId').value = (!isVirtual && editId) ? editId : '';
+    document.getElementById('transactionParentRecurringId').value = isVirtual ? (editData.parentRecurringId || '') : (editData?.parentRecurringId || '');
     document.getElementById('tDescricao').value = editData ? editData.descricao : '';
     document.getElementById('tValor').value = editData ? editData.valor : '';
     document.getElementById('tData').value = editData ? editData.data : new Date().toISOString().split('T')[0];
-    document.getElementById('tCategoria').value = editData ? editData.categoria : (type === 'despesa' ? 'Alimentação' : 'Salário');
+
+    const resolvedType = type || (editData ? editData.tipo : 'receita');
+    const defaultCat = resolvedType === 'despesa' ? 'Alimentação' : 'Salário';
+    document.getElementById('tCategoria').value = editData ? editData.categoria : defaultCat;
     document.getElementById('tClassificacao').value = editData ? (editData.classificacao || 'Ativa') : 'Ativa';
     document.getElementById('tMetodo').value = editData ? (editData.metodo || 'PIX') : 'PIX';
-    document.getElementById('tRecorrencia').value = editData ? (editData.recorrencia || 'Única') : 'Única';
+    // Se for novo Salário, já deixa Mensal + Confirmado; se estiver editando uma ocorrência mensal virtual, salva como variação única daquele mês
+    const defaultRec = isVirtual ? 'Única' : (editData ? (editData.recorrencia || 'Única') : (resolvedType === 'receita' ? 'Mensal' : 'Única'));
+    document.getElementById('tRecorrencia').value = defaultRec;
     document.getElementById('tStatus').value = editData ? (editData.status || 'Confirmado') : 'Confirmado';
 
     await populateTransactionBankSelect(editData ? editData.conta : '');
-    const resolvedType = type || (editData ? editData.tipo : 'receita');
-    document.getElementById('transactionModalTitle').textContent = editId
+    document.getElementById('transactionModalTitle').textContent = (editId || isVirtual)
         ? `Editar ${resolvedType === 'receita' ? 'Entrada' : 'Gasto'}`
         : (resolvedType === 'receita' ? 'Nova Entrada (Receita)' : resolvedType === 'despesa' ? 'Novo Gasto (Despesa)' : 'Novo Lançamento');
     setTransactionType(resolvedType);
-    toggleTxAdvancedFields(!!editId);
+    // Ao editar, sempre abre todos os campos para alterar valor, tipo, categoria e classificação facilmente
+    toggleTxAdvancedFields(!!(editId || isVirtual));
+    updateTxRecurringHint(isVirtual);
 }
 
 function closeTransactionModal() {
@@ -3421,10 +3496,12 @@ function setTransactionType(type) {
     const clsWrap = document.getElementById('tClassificacaoWrap');
     if (clsWrap) clsWrap.style.display = type === 'receita' ? 'block' : 'none';
     renderTxPresetChips(type);
+    updateTxRecurringHint(!!document.getElementById('transactionParentRecurringId')?.value);
 }
 
 async function saveTransaction() {
     const rawId = document.getElementById('transactionId').value;
+    const parentRecurringId = document.getElementById('transactionParentRecurringId')?.value || '';
     const id = rawId && !rawId.startsWith('virt_') ? rawId : '';
     const descricao = document.getElementById('tDescricao').value.trim();
     const valor = parseFloat(document.getElementById('tValor').value);
@@ -3448,12 +3525,13 @@ async function saveTransaction() {
         conta, metodo, recorrencia, status, tipo,
         source: 'Manual'
     };
+    if (parentRecurringId) payload.parentRecurringId = parentRecurringId;
     if (id) payload.id = id;
 
     await upsertDoc('transactions', payload);
     closeTransactionModal();
     invalidateAndRefreshCurrent();
-    showToast('Transação salva com sucesso!', 'success');
+    showToast(parentRecurringId ? 'Valor deste mês ajustado com sucesso!' : 'Lançamento salvo com sucesso!', 'success');
 }
 
 async function editTransaction(id) {
