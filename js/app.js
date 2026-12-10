@@ -61,16 +61,55 @@ if (typeof userPrefs.autoLockMinutes === 'undefined') userPrefs.autoLockMinutes 
 if (!userPrefs.experienceMode) userPrefs.experienceMode = 'simple';
 
 const BANK_BRANDS = {
+    // Digitais & Carteiras
     'Nubank': { abbr: 'NU', color: '#8A05BE', gradient: 'linear-gradient(135deg, #8A05BE, #530082)' },
-    'Itaú': { abbr: 'IT', color: '#EC7000', gradient: 'linear-gradient(135deg, #EC7000, #B44B00)' },
     'Banco Inter': { abbr: 'IN', color: '#FF7A00', gradient: 'linear-gradient(135deg, #FF7A00, #E65100)' },
-    'XP Investimentos': { abbr: 'XP', color: '#EAB308', gradient: 'linear-gradient(135deg, #EAB308, #854D0E)' },
-    'BTG Pactual': { abbr: 'BTG', color: '#003682', gradient: 'linear-gradient(135deg, #003682, #001B44)' },
+    'C6 Bank': { abbr: 'C6', color: '#334155', gradient: 'linear-gradient(135deg, #334155, #0F172A)' },
+    'Mercado Pago': { abbr: 'MP', color: '#009EE3', gradient: 'linear-gradient(135deg, #009EE3, #006494)' },
+    'PicPay': { abbr: 'PP', color: '#11C76F', gradient: 'linear-gradient(135deg, #11C76F, #059669)' },
+    'PagBank': { abbr: 'PB', color: '#00A868', gradient: 'linear-gradient(135deg, #00A868, #047857)' },
+    'Neon': { abbr: 'NE', color: '#00B8D4', gradient: 'linear-gradient(135deg, #00D2DF, #0284C7)' },
+    'Next': { abbr: 'NX', color: '#00C853', gradient: 'linear-gradient(135deg, #00C853, #0F766E)' },
+    'Will Bank': { abbr: 'WB', color: '#EAB308', gradient: 'linear-gradient(135deg, #FACC15, #CA8A04)' },
+    'Cora': { abbr: 'CO', color: '#FE3E6D', gradient: 'linear-gradient(135deg, #FE3E6D, #BE123C)' },
+    'Asaas': { abbr: 'AS', color: '#0030B9', gradient: 'linear-gradient(135deg, #1D4ED8, #1E3A8A)' },
+    'Stone': { abbr: 'ST', color: '#00A868', gradient: 'linear-gradient(135deg, #10B981, #065F46)' },
+    'Efí Bank': { abbr: 'EF', color: '#F37021', gradient: 'linear-gradient(135deg, #F37021, #007A87)' },
+    'InfinitePay': { abbr: 'IP', color: '#4F46E5', gradient: 'linear-gradient(135deg, #4F46E5, #1E1B4B)' },
+    'RecargaPay': { abbr: 'RP', color: '#2563EB', gradient: 'linear-gradient(135deg, #3B82F6, #1E40AF)' },
+    // Tradicionais
+    'Itaú': { abbr: 'IT', color: '#EC7000', gradient: 'linear-gradient(135deg, #EC7000, #B44B00)' },
     'Bradesco': { abbr: 'BR', color: '#CC092F', gradient: 'linear-gradient(135deg, #CC092F, #88001B)' },
     'Santander': { abbr: 'SA', color: '#EC0000', gradient: 'linear-gradient(135deg, #EC0000, #990000)' },
     'Banco do Brasil': { abbr: 'BB', color: '#CA8A04', gradient: 'linear-gradient(135deg, #EAB308, #1D4ED8)' },
-    'C6 Bank': { abbr: 'C6', color: '#334155', gradient: 'linear-gradient(135deg, #334155, #0F172A)' },
-    'Binance': { abbr: 'BN', color: '#D97706', gradient: 'linear-gradient(135deg, #F59E0B, #92400E)' }
+    'Caixa': { abbr: 'CX', color: '#005CA9', gradient: 'linear-gradient(135deg, #005CA9, #F39200)' },
+    'Banrisul': { abbr: 'BS', color: '#0055A5', gradient: 'linear-gradient(135deg, #0055A5, #003566)' },
+    'Banco Safra': { abbr: 'SF', color: '#B45309', gradient: 'linear-gradient(135deg, #1E293B, #B45309)' },
+    'Banco Original': { abbr: 'OR', color: '#16A34A', gradient: 'linear-gradient(135deg, #16A34A, #14532D)' },
+    'Banco Pan': { abbr: 'PN', color: '#00AEEF', gradient: 'linear-gradient(135deg, #00AEEF, #0369A1)' },
+    'Banco BMG': { abbr: 'BM', color: '#F97316', gradient: 'linear-gradient(135deg, #F97316, #C2410C)' },
+    'Banco Daycoval': { abbr: 'DY', color: '#0F3D6E', gradient: 'linear-gradient(135deg, #1E40AF, #0F172A)' },
+    'BRB': { abbr: 'BRB', color: '#0284C7', gradient: 'linear-gradient(135deg, #0284C7, #1E3A8A)' },
+    // Cooperativas
+    'Sicredi': { abbr: 'SI', color: '#3FA110', gradient: 'linear-gradient(135deg, #3FA110, #166534)' },
+    'Sicoob': { abbr: 'SC', color: '#00AE9D', gradient: 'linear-gradient(135deg, #003641, #00AE9D)' },
+    'Unicred': { abbr: 'UC', color: '#065F46', gradient: 'linear-gradient(135deg, #059669, #064E3B)' },
+    'Ailos': { abbr: 'AI', color: '#0284C7', gradient: 'linear-gradient(135deg, #0284C7, #0F766E)' },
+    // Corretoras & Internacional
+    'XP Investimentos': { abbr: 'XP', color: '#EAB308', gradient: 'linear-gradient(135deg, #EAB308, #854D0E)' },
+    'BTG Pactual': { abbr: 'BTG', color: '#003682', gradient: 'linear-gradient(135deg, #003682, #001B44)' },
+    'Rico': { abbr: 'RC', color: '#FF5900', gradient: 'linear-gradient(135deg, #FF5900, #312E81)' },
+    'Clear': { abbr: 'CL', color: '#0EA5E9', gradient: 'linear-gradient(135deg, #0EA5E9, #0369A1)' },
+    'Ágora': { abbr: 'AG', color: '#047857', gradient: 'linear-gradient(135deg, #10B981, #064E3B)' },
+    'Genial': { abbr: 'GN', color: '#0284C7', gradient: 'linear-gradient(135deg, #38BDF8, #1D4ED8)' },
+    'Toro': { abbr: 'TR', color: '#7C3AED', gradient: 'linear-gradient(135deg, #7C3AED, #4C1D95)' },
+    'Nomad': { abbr: 'NM', color: '#EAB308', gradient: 'linear-gradient(135deg, #EAB308, #18181B)' },
+    'Avenue': { abbr: 'AV', color: '#1D4ED8', gradient: 'linear-gradient(135deg, #2563EB, #0F172A)' },
+    'Wise': { abbr: 'WS', color: '#65A30D', gradient: 'linear-gradient(135deg, #84CC16, #365314)' },
+    // Cripto
+    'Binance': { abbr: 'BN', color: '#D97706', gradient: 'linear-gradient(135deg, #F59E0B, #92400E)' },
+    'Mercado Bitcoin': { abbr: 'MB', color: '#EA580C', gradient: 'linear-gradient(135deg, #F97316, #9A3412)' },
+    'Coinbase': { abbr: 'CB', color: '#0052FF', gradient: 'linear-gradient(135deg, #0052FF, #1E3A8A)' }
 };
 
 /* ---------- UTILITY & FORMATTERS ---------- */
@@ -1787,8 +1826,26 @@ function onProviderChange() {
         custom_proxy: 'https://seu-projeto.vercel.app/api/pluggy-auth',
         pluggy: 'https://api.pluggy.ai/v1',
         belvo: 'https://api.belvo.com/api',
+        openfinance_br: 'https://data.directory.openbankingbrasil.org.br/participants',
+        itau: 'https://secure.api.itau/pix_recebimentos/v2',
+        bb: 'https://api.bb.com.br/extratos/v1',
+        santander: 'https://trust-open.api.santander.com.br/bank_account_information/v1',
+        bradesco: 'https://openapi.bradesco.com.br/v1',
+        caixa: 'https://api.caixa.gov.br/open-banking/accounts/v2',
+        safra: 'https://api.safra.com.br/open-banking/v1',
+        banrisul: 'https://api.banrisul.com.br/open-banking/v1',
         inter: 'https://cdpj.partners.bancointer.com.br/banking/v2',
-        mercadopago: 'https://api.mercadopago.com/v1'
+        c6: 'https://baas-api.c6bank.info/v2',
+        cora: 'https://matls-clients.api.cora.com.br/v2',
+        mercadopago: 'https://api.mercadopago.com/v1',
+        asaas: 'https://api.asaas.com/v3',
+        pagbank: 'https://api.pagseguro.com',
+        stone: 'https://api.openbank.stone.com.br/api/v1',
+        efi: 'https://pix.api.efipay.com.br/v2',
+        sicoob: 'https://api.sicoob.com.br/conta-corrente/v2',
+        sicredi: 'https://api-parceiro.sicredi.com.br/v2',
+        btg: 'https://api.empresas.btgpactual.com/v1',
+        binance: 'https://api.binance.com/api/v3'
     };
     baseInput.value = urls[p] || urls.custom_proxy;
 }
@@ -3275,16 +3332,36 @@ function calcularFIRE() {
 }
 
 /* ---------- MODALS: BANK / OPEN FINANCE ---------- */
+function onBankInstitutionChange() {
+    const sel = document.getElementById('bankInstitution');
+    const wrap = document.getElementById('bankCustomInstitutionWrap');
+    const input = document.getElementById('bankCustomInstitution');
+    if (!sel || !wrap) return;
+    const isCustom = sel.value === '__custom__';
+    wrap.style.display = isCustom ? 'block' : 'none';
+    if (isCustom && input) input.focus();
+}
+
 async function openBankModal(editId) {
     document.getElementById('bankModal').classList.add('open');
     document.getElementById('bankId').value = editId || '';
+    const instSelect = document.getElementById('bankInstitution');
+    const customInput = document.getElementById('bankCustomInstitution');
 
     if (editId) {
         const banks = await loadBanks();
         const b = banks.find(x => x.id === editId);
         if (b) {
             document.getElementById('bankModalTitle').textContent = 'Configurar Conexão API — ' + b.instituicao;
-            document.getElementById('bankInstitution').value = b.instituicao;
+            const hasOption = [...instSelect.options].some(opt => opt.value === b.instituicao);
+            if (hasOption) {
+                instSelect.value = b.instituicao;
+                if (customInput) customInput.value = '';
+            } else {
+                instSelect.value = '__custom__';
+                if (customInput) customInput.value = b.instituicao || '';
+            }
+            onBankInstitutionChange();
             document.getElementById('bankAccountType').value = b.tipoConta;
             document.getElementById('bankMethod').value = b.metodo;
             document.getElementById('bankAgencyAccount').value = b.agenciaConta || '';
@@ -3294,7 +3371,9 @@ async function openBankModal(editId) {
         }
     } else {
         document.getElementById('bankModalTitle').textContent = 'Conectar Instituição Bancária (API)';
-        document.getElementById('bankInstitution').value = 'BTG Pactual';
+        instSelect.value = 'Nubank';
+        if (customInput) customInput.value = '';
+        onBankInstitutionChange();
         document.getElementById('bankAccountType').value = 'Conta Corrente';
         document.getElementById('bankMethod').value = 'Open Finance (Pluggy OAuth2)';
         document.getElementById('bankAgencyAccount').value = '';
@@ -3310,7 +3389,13 @@ function closeBankModal() {
 
 async function saveBankConnection() {
     const id = document.getElementById('bankId').value;
-    const instituicao = document.getElementById('bankInstitution').value;
+    const rawInst = document.getElementById('bankInstitution').value;
+    const customInst = document.getElementById('bankCustomInstitution')?.value.trim() || '';
+    const instituicao = rawInst === '__custom__' ? customInst : rawInst;
+    if (!instituicao) {
+        showToast('Digite o nome da instituição financeira.', 'warning');
+        return;
+    }
     const tipoConta = document.getElementById('bankAccountType').value;
     const metodo = document.getElementById('bankMethod').value;
     const agenciaConta = document.getElementById('bankAgencyAccount').value.trim() || 'Ag 0001 • Conta API';

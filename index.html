@@ -550,13 +550,41 @@
 
                         <div class="form-row">
                             <div class="form-group">
-                                <label>Provedor / Agregador</label>
+                                <label>Provedor / API Bancária</label>
                                 <select class="form-control" id="apiProviderSelect" onchange="onProviderChange()">
-                                    <option value="custom_proxy">Meu Backend / Proxy Próprio (Recomendado)</option>
-                                    <option value="pluggy">Pluggy Open Finance Brasil</option>
-                                    <option value="belvo">Belvo Open Finance</option>
-                                    <option value="inter">API Direta Banco Inter (OAuth2 mTLS)</option>
-                                    <option value="mercadopago">API Mercado Pago / Asaas PIX</option>
+                                    <optgroup label="Agregadores Open Finance &amp; Proxy">
+                                        <option value="custom_proxy">Meu Backend / Proxy Próprio (Recomendado)</option>
+                                        <option value="pluggy">Pluggy Open Finance Brasil</option>
+                                        <option value="belvo">Belvo Open Finance</option>
+                                        <option value="openfinance_br">Open Finance Brasil (Direto FAPI)</option>
+                                    </optgroup>
+                                    <optgroup label="APIs Diretas — Bancos Tradicionais">
+                                        <option value="itau">Itaú API (Empresas / Extrato / PIX)</option>
+                                        <option value="bb">Banco do Brasil API (OAuth2)</option>
+                                        <option value="santander">Santander Open Banking / API</option>
+                                        <option value="bradesco">Bradesco API (Corporate / PIX)</option>
+                                        <option value="caixa">Caixa API (Open Finance / PIX)</option>
+                                        <option value="safra">Banco Safra API</option>
+                                        <option value="banrisul">Banrisul API</option>
+                                    </optgroup>
+                                    <optgroup label="APIs Diretas — Bancos Digitais &amp; Pagamentos">
+                                        <option value="inter">Banco Inter API (OAuth2 mTLS)</option>
+                                        <option value="c6">C6 Bank API (Corporate / PIX)</option>
+                                        <option value="cora">Cora API (PJ / Boletos &amp; PIX)</option>
+                                        <option value="mercadopago">Mercado Pago API</option>
+                                        <option value="asaas">Asaas API (Cobranças &amp; PIX)</option>
+                                        <option value="pagbank">PagBank / PagSeguro API</option>
+                                        <option value="stone">Stone Openbank API</option>
+                                        <option value="efi">Efí Bank / Gerencianet API</option>
+                                    </optgroup>
+                                    <optgroup label="APIs Diretas — Cooperativas">
+                                        <option value="sicoob">Sicoob API (OAuth2 mTLS)</option>
+                                        <option value="sicredi">Sicredi API (Cobrança / PIX)</option>
+                                    </optgroup>
+                                    <optgroup label="Corretoras &amp; Cripto">
+                                        <option value="btg">BTG Pactual Empresas API</option>
+                                        <option value="binance">Binance API (Spot / Saldo)</option>
+                                    </optgroup>
                                 </select>
                             </div>
                             <div class="form-group">
@@ -1430,29 +1458,82 @@
         <div class="form-row">
             <div class="form-group">
                 <label>Instituição Financeira</label>
-                <select class="form-control" id="bankInstitution">
-                    <option value="Nubank">Nubank</option>
-                    <option value="Itaú">Itaú Unibanco</option>
-                    <option value="Banco Inter">Banco Inter</option>
-                    <option value="XP Investimentos">XP Investimentos</option>
-                    <option value="BTG Pactual">BTG Pactual</option>
-                    <option value="Bradesco">Bradesco</option>
-                    <option value="Santander">Santander</option>
-                    <option value="Banco do Brasil">Banco do Brasil</option>
-                    <option value="C6 Bank">C6 Bank</option>
-                    <option value="Binance">Binance / Cripto</option>
+                <select class="form-control" id="bankInstitution" onchange="onBankInstitutionChange()">
+                    <optgroup label="Bancos Digitais &amp; Carteiras">
+                        <option value="Nubank">Nubank</option>
+                        <option value="Banco Inter">Banco Inter</option>
+                        <option value="C6 Bank">C6 Bank</option>
+                        <option value="Mercado Pago">Mercado Pago</option>
+                        <option value="PicPay">PicPay</option>
+                        <option value="PagBank">PagBank</option>
+                        <option value="Neon">Neon</option>
+                        <option value="Next">Next</option>
+                        <option value="Will Bank">Will Bank</option>
+                        <option value="Cora">Cora (PJ)</option>
+                        <option value="Asaas">Asaas</option>
+                        <option value="Stone">Stone</option>
+                        <option value="Efí Bank">Efí Bank (Gerencianet)</option>
+                        <option value="InfinitePay">InfinitePay</option>
+                        <option value="RecargaPay">RecargaPay</option>
+                    </optgroup>
+                    <optgroup label="Bancos Tradicionais">
+                        <option value="Itaú">Itaú Unibanco</option>
+                        <option value="Bradesco">Bradesco</option>
+                        <option value="Santander">Santander</option>
+                        <option value="Banco do Brasil">Banco do Brasil</option>
+                        <option value="Caixa">Caixa Econômica Federal</option>
+                        <option value="Banrisul">Banrisul</option>
+                        <option value="Banco Safra">Banco Safra</option>
+                        <option value="Banco Original">Banco Original</option>
+                        <option value="Banco Pan">Banco Pan</option>
+                        <option value="Banco BMG">Banco BMG</option>
+                        <option value="Banco Daycoval">Banco Daycoval</option>
+                        <option value="BRB">BRB (Banco de Brasília)</option>
+                    </optgroup>
+                    <optgroup label="Cooperativas de Crédito">
+                        <option value="Sicredi">Sicredi</option>
+                        <option value="Sicoob">Sicoob</option>
+                        <option value="Unicred">Unicred</option>
+                        <option value="Ailos">Ailos / Viacredi</option>
+                    </optgroup>
+                    <optgroup label="Corretoras &amp; Internacional">
+                        <option value="XP Investimentos">XP Investimentos</option>
+                        <option value="BTG Pactual">BTG Pactual</option>
+                        <option value="Rico">Rico Investimentos</option>
+                        <option value="Clear">Clear Corretora</option>
+                        <option value="Ágora">Ágora Investimentos</option>
+                        <option value="Genial">Genial Investimentos</option>
+                        <option value="Toro">Toro Investimentos</option>
+                        <option value="Nomad">Nomad (Dólar / EUA)</option>
+                        <option value="Avenue">Avenue (EUA)</option>
+                        <option value="Wise">Wise (Internacional)</option>
+                    </optgroup>
+                    <optgroup label="Criptomoedas">
+                        <option value="Binance">Binance</option>
+                        <option value="Mercado Bitcoin">Mercado Bitcoin</option>
+                        <option value="Coinbase">Coinbase</option>
+                    </optgroup>
+                    <optgroup label="Personalizado">
+                        <option value="__custom__">Outro banco / instituição...</option>
+                    </optgroup>
                 </select>
             </div>
             <div class="form-group">
                 <label>Tipo de Conta</label>
                 <select class="form-control" id="bankAccountType">
                     <option value="Conta Corrente">Conta Corrente</option>
+                    <option value="Conta Poupança">Conta Poupança</option>
                     <option value="Conta PJ">Conta PJ (Empresarial)</option>
                     <option value="Corretora / Investimentos">Corretora / Investimentos</option>
                     <option value="Cartão de Crédito">Cartão de Crédito</option>
                     <option value="Carteira Digital">Carteira Digital</option>
+                    <option value="Conta Internacional">Conta Internacional (USD/EUR)</option>
                 </select>
             </div>
+        </div>
+        <div class="form-group" id="bankCustomInstitutionWrap" style="display:none;">
+            <label>Nome do Banco / Instituição Personalizada</label>
+            <input type="text" class="form-control" id="bankCustomInstitution" placeholder="Ex: Banco Sofisa Direto, Cresol, BS2...">
         </div>
         <div class="form-row">
             <div class="form-group">
@@ -1462,6 +1543,7 @@
                     <option value="Open Finance (Belvo)">Open Finance (Belvo)</option>
                     <option value="API Direta (Client Key / mTLS)">API Direta (Client Key / mTLS)</option>
                     <option value="Importação OFX / CSV">Importação OFX / CSV</option>
+                    <option value="Controle Manual">Controle Manual</option>
                 </select>
             </div>
             <div class="form-group">
