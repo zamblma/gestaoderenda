@@ -107,6 +107,7 @@ export default async function handler(req, res) {
 
     const itemId = (req.query?.itemId || req.body?.itemId || '').trim();
     const days = Math.min(180, Math.max(7, parseInt(req.query?.days || '60', 10) || 60));
+    const wantRefresh = req.query?.refresh === '1' || req.query?.refresh === 'true' || req.body?.refresh === true;
 
     if (!itemId) {
         return res.status(400).json({ error: 'Informe o parâmetro itemId da conexão Pluggy.' });
@@ -116,11 +117,40 @@ export default async function handler(req, res) {
         const apiKey = await getPluggyApiKey();
         const headers = { 'X-API-KEY': apiKey };
 
-        // 1. Dados da instituição (Item)
-        const itemRes = await fetch(`https://api.pluggy.ai/items/${encodeURIComponent(itemId)}`, { headers });
-        const itemData = await itemRes.json();
-        if (!itemRes.ok) {
-            return res.status(itemRes.status).json({ error: 'Item Pluggy não encontrado.', details: itemData });
+        // 0. Se solicitado (?refresh=1), dispara coleta real na Pluggy via PATCH /items/{id}
+        let refreshStatus = 'not_requested';
+        if (wantRefresh) {
+            try {
+                const patchRes = await fetch(`https://api.pluggy.ai/items/${encodeURIComponent(itemId)}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json', 'X-API-KEY': apiKey },
+                    body: '{}'
+                });
+                if (patchRes.ok) {
+                    refreshStatus = 'triggered';
+                } else if (patchRes.status === 409) {
+                    refreshStatus = 'cooldown'; // Limite oficial da Pluggy (~1h entre refreshes manuais)
+                } else if (patchRes.status === 400) {
+                    refreshStatus = 'needs_reconnect';
+                } else {
+                    refreshStatus = `http_${patchRes.status}`;
+                }
+            } catch (e) {
+                refreshStatus = 'error';
+            }
+        }
+
+        // 1. Dados da instituição (Item) — se disparou refresh, aguarda até ~6s para receber pronto
+        let itemData = null;
+        const maxChecks = refreshStatus === 'triggered' ? 4 : 1;
+        for (let attempt = 0; attempt < maxChecks; attempt++) {
+            if (attempt > 0) await new Promise(r => setTimeout(r, 2000));
+            const itemRes = await fetch(`https://api.pluggy.ai/items/${encodeURIComponent(itemId)}`, { headers });
+            itemData = await itemRes.json();
+            if (!itemRes.ok) {
+                return res.status(itemRes.status).json({ error: 'Item Pluggy não encontrado.', details: itemData });
+            }
+            if (itemData.status !== 'UPDATING' && itemData.status !== 'WAITING_USER_INPUT') break;
         }
 
         // 2. Contas bancárias (BANK) e Cartões de Crédito (CREDIT)
@@ -137,46 +167,52 @@ export default async function handler(req, res) {
 
         const connectorName = itemData.connector?.name || 'Open Finance';
 
-        // 3. Busca extratos e lançamentos de cartão de cada conta
+        // 3. Busca extratos e lançamentos de cartão de cada conta (com paginação)
         for (const acc of accounts) {
             const accBankName = resolveInstitutionFromText(
                 `${acc.marketingName || ''} ${acc.name || ''}`,
                 connectorName
             );
-            const txUrl = `https://api.pluggy.ai/transactions?accountId=${encodeURIComponent(acc.id)}&from=${fromIso}&pageSize=500`;
-            const txRes = await fetch(txUrl, { headers });
-            if (!txRes.ok) continue;
-            const txData = await txRes.json();
-            const results = Array.isArray(txData.results) ? txData.results : [];
+            let page = 1;
+            let totalPages = 1;
+            while (page <= totalPages && page <= 5) {
+                const txUrl = `https://api.pluggy.ai/transactions?accountId=${encodeURIComponent(acc.id)}&from=${fromIso}&pageSize=500&page=${page}`;
+                const txRes = await fetch(txUrl, { headers });
+                if (!txRes.ok) break;
+                const txData = await txRes.json();
+                totalPages = parseInt(txData.totalPages || '1', 10) || 1;
+                const results = Array.isArray(txData.results) ? txData.results : [];
 
-            for (const tx of results) {
-                const isCreditCard = acc.type === 'CREDIT';
-                // Na Pluggy: em conta BANK, DEBIT é saída e CREDIT é entrada;
-                // em cartão CREDIT, compras (DEBIT ou amount > 0) são despesas, pagamentos/estornos são créditos.
-                const rawAmount = parseFloat(tx.amount) || 0;
-                if (rawAmount === 0) continue;
+                for (const tx of results) {
+                    const isCreditCard = acc.type === 'CREDIT';
+                    // Na Pluggy: em conta BANK, DEBIT é saída e CREDIT é entrada;
+                    // em cartão CREDIT, compras (DEBIT ou amount > 0) são despesas, pagamentos/estornos são créditos.
+                    const rawAmount = parseFloat(tx.amount) || 0;
+                    if (rawAmount === 0) continue;
 
-                let tipo = 'despesa';
-                if (isCreditCard) {
-                    tipo = (tx.type === 'CREDIT' || rawAmount < 0) ? 'receita' : 'despesa';
-                } else {
-                    tipo = (tx.type === 'CREDIT' || (tx.type !== 'DEBIT' && rawAmount > 0)) ? 'receita' : 'despesa';
+                    let tipo = 'despesa';
+                    if (isCreditCard) {
+                        tipo = (tx.type === 'CREDIT' || rawAmount < 0) ? 'receita' : 'despesa';
+                    } else {
+                        tipo = (tx.type === 'CREDIT' || (tx.type !== 'DEBIT' && rawAmount > 0)) ? 'receita' : 'despesa';
+                    }
+
+                    allTransactions.push({
+                        pluggyTxId: tx.id,
+                        accountId: acc.id,
+                        accountType: acc.type,
+                        accountName: acc.name || (isCreditCard ? 'Cartão de Crédito' : 'Conta Corrente'),
+                        institution: accBankName,
+                        data: (tx.date || '').split('T')[0],
+                        descricao: (tx.description || tx.descriptionRaw || 'Lançamento Open Finance').trim(),
+                        valor: Math.abs(rawAmount),
+                        tipo,
+                        metodo: isCreditCard ? 'Cartão de Crédito' : 'Open Finance',
+                        status: tx.status === 'PENDING' ? 'Pendente' : 'Confirmado',
+                        pluggyCategory: tx.category || ''
+                    });
                 }
-
-                allTransactions.push({
-                    pluggyTxId: tx.id,
-                    accountId: acc.id,
-                    accountType: acc.type,
-                    accountName: acc.name || (isCreditCard ? 'Cartão de Crédito' : 'Conta Corrente'),
-                    institution: accBankName,
-                    data: (tx.date || '').split('T')[0],
-                    descricao: (tx.description || tx.descriptionRaw || 'Lançamento Open Finance').trim(),
-                    valor: Math.abs(rawAmount),
-                    tipo,
-                    metodo: isCreditCard ? 'Cartão de Crédito' : 'Open Finance',
-                    status: tx.status === 'PENDING' ? 'Pendente' : 'Confirmado',
-                    pluggyCategory: tx.category || ''
-                });
+                page++;
             }
         }
 
@@ -199,6 +235,9 @@ export default async function handler(req, res) {
             itemId,
             institution: resolveInstitutionFromText(normalizedAccounts[0]?.institution || '', connectorName),
             status: itemData.status || 'UPDATED',
+            executionStatus: itemData.executionStatus || '',
+            updating: itemData.status === 'UPDATING',
+            refreshStatus,
             lastUpdatedAt: itemData.lastUpdatedAt || new Date().toISOString(),
             accounts: normalizedAccounts,
             transactions: allTransactions

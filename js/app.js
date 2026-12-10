@@ -2094,13 +2094,21 @@ async function launchPluggyConnect(existingItemId) {
     }
 }
 
-async function syncPluggyItem(itemId, silent = false) {
+async function syncPluggyItem(itemId, silent = false, forceRefresh = false) {
     const proxyBase = getPluggyProxyBaseUrl();
     if (!proxyBase || !itemId) return { imported: 0, skipped: 0, accounts: 0 };
 
     try {
-        if (!silent) appendApiLog(`Sincronizando extratos e faturas na Pluggy (Item ${itemId})...`, 'info');
-        const res = await fetch(`${proxyBase}/api/pluggy-sync?itemId=${encodeURIComponent(itemId)}&days=60`);
+        if (!silent) {
+            appendApiLog(
+                forceRefresh
+                    ? `Solicitando coleta de novos PIX/extratos no banco via Pluggy (Item ${itemId})...`
+                    : `Sincronizando extratos e faturas na Pluggy (Item ${itemId})...`,
+                'info'
+            );
+        }
+        const syncUrl = `${proxyBase}/api/pluggy-sync?itemId=${encodeURIComponent(itemId)}&days=60${forceRefresh ? '&refresh=1' : ''}`;
+        const res = await fetch(syncUrl);
         const data = await res.json();
         if (!res.ok || !data.ok) {
             throw new Error(data.error || `HTTP ${res.status}`);
@@ -2109,9 +2117,14 @@ async function syncPluggyItem(itemId, silent = false) {
         const existingBanks = await loadBanks();
         const existingTxs = await fetchCollection('transactions');
         const existingPluggyIds = new Set(existingTxs.map(t => t.pluggyTxId).filter(Boolean));
-        const existingKeys = new Set(existingTxs.map(t =>
-            `${t.data}|${normalizeStr(t.descricao)}|${Number(parseFloat(t.valor) || 0).toFixed(2)}|${t.tipo}`
-        ));
+        // Conta apenas transações sem pluggyTxId (ex.: importadas via CSV/manual) para não engolir
+        // 2 PIX/compras idênticos no mesmo dia vindos com pluggyTxId diferentes!
+        const manualKeyCounts = {};
+        existingTxs.forEach(t => {
+            if (t.pluggyTxId) return;
+            const k = `${t.data}|${normalizeStr(t.descricao)}|${Number(parseFloat(t.valor) || 0).toFixed(2)}|${t.tipo}`;
+            manualKeyCounts[k] = (manualKeyCounts[k] || 0) + 1;
+        });
 
         // 1. Atualiza / cria contas bancárias e cartões de crédito com nome real da instituição
         const accounts = Array.isArray(data.accounts) ? data.accounts : [];
@@ -2150,14 +2163,18 @@ async function syncPluggyItem(itemId, silent = false) {
             if (!tx.data || !tx.valor) continue;
             let tipo = tx.tipo === 'receita' ? 'receita' : 'despesa';
             if (tipo === 'receita' && isLikelyDebitDescription(tx.descricao)) tipo = 'despesa';
-            const key = `${tx.data}|${normalizeStr(tx.descricao)}|${Number(tx.valor).toFixed(2)}|${tipo}`;
 
-            if ((tx.pluggyTxId && existingPluggyIds.has(tx.pluggyTxId)) || existingKeys.has(key)) {
+            if (tx.pluggyTxId && existingPluggyIds.has(tx.pluggyTxId)) {
+                skipped++;
+                continue;
+            }
+            const key = `${tx.data}|${normalizeStr(tx.descricao)}|${Number(tx.valor).toFixed(2)}|${tipo}`;
+            if (manualKeyCounts[key] > 0) {
+                manualKeyCounts[key]--;
                 skipped++;
                 continue;
             }
             if (tx.pluggyTxId) existingPluggyIds.add(tx.pluggyTxId);
-            existingKeys.add(key);
 
             const catInfo = autoCategorize(tx.descricao, tipo);
             const finalStatus = isFutureDateIso(tx.data) ? 'Pendente' : (tx.status || 'Confirmado');
@@ -2179,10 +2196,21 @@ async function syncPluggyItem(itemId, silent = false) {
             imported++;
         }
 
-        const msg = `${data.institution}: ${accounts.length} conta(s)/cartão(ões) e ${imported} lançamento(s) novo(s) sincronizados${skipped ? ` (${skipped} já existentes)` : ''}.`;
+        const updatedTime = data.lastUpdatedAt ? new Date(data.lastUpdatedAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+        const refreshNote = data.refreshStatus === 'cooldown'
+            ? ' (Pluggy permite nova coleta no banco a cada 1h)'
+            : data.updating
+                ? ' (Banco ainda enviando dados novos — re-checando em 10s...)'
+                : '';
+        const msg = `${data.institution}: ${accounts.length} conta(s)/cartão(ões), ${txs.length} no extrato Pluggy → ${imported} novo(s)${skipped ? `, ${skipped} já salvo(s)` : ''}${updatedTime ? ` · Última coleta: ${updatedTime}` : ''}${refreshNote}`;
         appendApiLog(msg, 'ok');
         invalidateAndRefreshCurrent();
         if (!silent) showToast(msg, 'success');
+
+        // Se o banco ainda estava atualizando (UPDATING), re-busca automaticamente após 10s
+        if (data.updating && forceRefresh) {
+            setTimeout(() => syncPluggyItem(itemId, false, false), 10000);
+        }
         return { imported, skipped, accounts: accounts.length };
     } catch (err) {
         appendApiLog(`Erro ao sincronizar Pluggy (${itemId}): ${err.message}`, 'err');
@@ -2262,7 +2290,7 @@ async function syncBankAccount(bankId) {
 
     const itemId = bank.pluggyItemId || (/^[0-9a-f-]{32,}$/i.test(bank.apiKey || '') ? bank.apiKey : '');
     if (itemId && getPluggyProxyBaseUrl()) {
-        await syncPluggyItem(itemId, false);
+        await syncPluggyItem(itemId, false, true);
         return;
     }
 
@@ -2287,7 +2315,7 @@ async function syncAllBanks() {
     if (proxyBase && pluggyItems.length) {
         let totalImported = 0;
         for (const itemId of pluggyItems) {
-            const res = await syncPluggyItem(itemId, true);
+            const res = await syncPluggyItem(itemId, true, true);
             totalImported += res.imported;
         }
         showToast(`Sincronização Pluggy concluída! ${totalImported} novo(s) lançamento(s) importado(s).`, 'success');
