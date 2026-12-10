@@ -109,8 +109,105 @@ const BANK_BRANDS = {
     // Cripto
     'Binance': { abbr: 'BN', color: '#D97706', gradient: 'linear-gradient(135deg, #F59E0B, #92400E)' },
     'Mercado Bitcoin': { abbr: 'MB', color: '#EA580C', gradient: 'linear-gradient(135deg, #F97316, #9A3412)' },
-    'Coinbase': { abbr: 'CB', color: '#0052FF', gradient: 'linear-gradient(135deg, #0052FF, #1E3A8A)' }
+    'Coinbase': { abbr: 'CB', color: '#0052FF', gradient: 'linear-gradient(135deg, #0052FF, #1E3A8A)' },
+    // Extras Open Finance Brasil
+    'Banco Sofisa': { abbr: 'SO', color: '#059669', gradient: 'linear-gradient(135deg, #10B981, #0369A1)' },
+    'Banco BV': { abbr: 'BV', color: '#1D4ED8', gradient: 'linear-gradient(135deg, #2563EB, #1E3A8A)' },
+    'Digio': { abbr: 'DG', color: '#1E3A8A', gradient: 'linear-gradient(135deg, #2563EB, #0F172A)' },
+    'Porto Bank': { abbr: 'PB', color: '#00A1FC', gradient: 'linear-gradient(135deg, #00A1FC, #0369A1)' },
+    '99Pay': { abbr: '99', color: '#EAB308', gradient: 'linear-gradient(135deg, #FACC15, #CA8A04)' },
+    'Banco Carrefour': { abbr: 'CF', color: '#1D4ED8', gradient: 'linear-gradient(135deg, #2563EB, #DC2626)' },
+    'Ame Digital': { abbr: 'AM', color: '#EC4899', gradient: 'linear-gradient(135deg, #EC4899, #7C3AED)' },
+    'BS2': { abbr: 'BS2', color: '#0284C7', gradient: 'linear-gradient(135deg, #0284C7, #0F172A)' }
 };
+
+const BANK_DETECTION_RULES = [
+    [/pic\s*pay/, 'PicPay'],
+    [/itau|itaucard|unibanco|personnalite|uniclass|credicard|\biti\b/, 'Itaú'],
+    [/nubank|nu pagamentos|nu financeira|ultravioleta/, 'Nubank'],
+    [/banco inter|intermedium|\binter\b/, 'Banco Inter'],
+    [/santander|getnet/, 'Santander'],
+    [/\bnext\b/, 'Next'],
+    [/bradesco|bradescard/, 'Bradesco'],
+    [/banco do brasil|ourocard|\bbb\b/, 'Banco do Brasil'],
+    [/caixa economica|\bcaixa\b|\bcef\b/, 'Caixa'],
+    [/c6\s*bank|\bc6\b/, 'C6 Bank'],
+    [/mercado\s*pago|mercadopago|\bmeli\b/, 'Mercado Pago'],
+    [/pag\s*bank|pagseguro/, 'PagBank'],
+    [/\bxp\b|xp investimentos|banco xp/, 'XP Investimentos'],
+    [/btg|pactual/, 'BTG Pactual'],
+    [/sicredi/, 'Sicredi'],
+    [/sicoob|bancoob/, 'Sicoob'],
+    [/unicred/, 'Unicred'],
+    [/ailos|viacredi/, 'Ailos'],
+    [/\bneon\b/, 'Neon'],
+    [/will\s*bank|\bwill\b/, 'Will Bank'],
+    [/\bcora\b/, 'Cora'],
+    [/asaas/, 'Asaas'],
+    [/\bstone\b/, 'Stone'],
+    [/\befi\b|gerencianet/, 'Efí Bank'],
+    [/infinite\s*pay|cloudwalk/, 'InfinitePay'],
+    [/recarga\s*pay/, 'RecargaPay'],
+    [/banrisul/, 'Banrisul'],
+    [/safra/, 'Banco Safra'],
+    [/original/, 'Banco Original'],
+    [/banco\s*pan|\bpan\b/, 'Banco Pan'],
+    [/\bbmg\b/, 'Banco BMG'],
+    [/daycoval/, 'Banco Daycoval'],
+    [/\bbrb\b|banco de brasilia/, 'BRB'],
+    [/sofisa/, 'Banco Sofisa'],
+    [/banco\s*bv|\bbv\b|votorantim/, 'Banco BV'],
+    [/digio/, 'Digio'],
+    [/porto\s*bank|porto\s*seguro/, 'Porto Bank'],
+    [/99\s*pay/, '99Pay'],
+    [/carrefour/, 'Banco Carrefour'],
+    [/ame\s*digital/, 'Ame Digital'],
+    [/\bbs2\b/, 'BS2'],
+    [/\brico\b/, 'Rico'],
+    [/\bclear\b/, 'Clear'],
+    [/agora/, 'Ágora'],
+    [/genial/, 'Genial'],
+    [/\btoro\b/, 'Toro'],
+    [/nomad/, 'Nomad'],
+    [/avenue/, 'Avenue'],
+    [/\bwise\b|transferwise/, 'Wise'],
+    [/binance/, 'Binance'],
+    [/mercado\s*bitcoin/, 'Mercado Bitcoin'],
+    [/coinbase/, 'Coinbase']
+];
+
+function resolveBankName(rawInstituicao, accountLabel = '') {
+    const clean = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const isAgg = s => /meupluggy|pluggy|open finance|open banking/.test(s);
+    const rawStr = String(rawInstituicao || '').trim();
+    const accStr = String(accountLabel || '').trim();
+    const normRaw = clean(rawStr);
+    const normAcc = clean(accStr);
+
+    // Se já bate exato com uma marca conhecida (ex: "Santander", "PicPay", "Itaú")
+    if (BANK_BRANDS[rawStr]) return rawStr;
+
+    // Quando o conector é agregador ("MeuPluggy"), prioriza identificar pelo nome da conta/cartão!
+    const primary = isAgg(normRaw) ? normAcc : `${normRaw} ${normAcc}`;
+    for (const [rx, canonical] of BANK_DETECTION_RULES) {
+        if (rx.test(primary)) return canonical;
+    }
+    const combined = `${normAcc} ${normRaw}`;
+    for (const [rx, canonical] of BANK_DETECTION_RULES) {
+        if (rx.test(combined)) return canonical;
+    }
+    return rawStr || accStr || 'Banco';
+}
+
+function getBankBrandInfo(rawInstituicao, accountLabel = '') {
+    const resolvedName = resolveBankName(rawInstituicao, accountLabel);
+    const brand = BANK_BRANDS[resolvedName] || {
+        abbr: resolvedName.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'BK',
+        color: '#38BDF8',
+        gradient: 'linear-gradient(135deg, var(--accent), var(--indigo))'
+    };
+    return { name: resolvedName, brand };
+}
 
 /* ---------- UTILITY & FORMATTERS ---------- */
 function esc(str) {
@@ -1596,14 +1693,14 @@ async function renderDashboard() {
     if (strip) {
         strip.innerHTML = '';
         banks.forEach(b => {
-            const brand = BANK_BRANDS[b.instituicao] || { abbr: (b.instituicao || 'BK').slice(0, 2).toUpperCase(), gradient: 'linear-gradient(135deg, var(--accent), var(--indigo))' };
+            const { name: bankDisplayName, brand } = getBankBrandInfo(b.instituicao, b.agenciaConta);
             const div = document.createElement('div');
             div.className = 'bank-mini-card';
             div.onclick = () => navigate('bancos', document.querySelector('[data-page="bancos"]'));
             div.innerHTML = `
                 <div class="bank-logo-badge" style="background:${brand.gradient};">${esc(brand.abbr)}</div>
                 <div style="min-width:0; flex:1;">
-                    <div style="font-size:13px; font-weight:700; color:var(--text-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(b.instituicao)}</div>
+                    <div style="font-size:13px; font-weight:700; color:var(--text-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(bankDisplayName)}</div>
                     <div style="font-size:11px; color:var(--text-sec);">${esc(b.tipoConta || 'Conta')}</div>
                 </div>
                 <div class="sensitive-val" style="font-size:13.5px; font-weight:700; color:var(--text-main);">${formatMoney(b.saldo)}</div>
@@ -1767,7 +1864,12 @@ async function renderBancos() {
     grid.innerHTML = '';
 
     banks.forEach(b => {
-        const brand = BANK_BRANDS[b.instituicao] || { abbr: (b.instituicao || 'BK').slice(0, 2).toUpperCase(), color: '#38BDF8', gradient: 'linear-gradient(135deg, var(--accent), var(--indigo))' };
+        const { name: bankDisplayName, brand } = getBankBrandInfo(b.instituicao, b.agenciaConta);
+        // Auto-corrige silenciosamente bancos salvos anteriormente como "MeuPluggy" ou nome bruto
+        if (b.id && bankDisplayName && bankDisplayName !== b.instituicao && /meupluggy|pluggy|unibanco|s\.?a\.?/i.test(b.instituicao || '')) {
+            b.instituicao = bankDisplayName;
+            upsertDoc('banks', { id: b.id, instituicao: bankDisplayName }).catch(() => {});
+        }
         const syncTime = b.lastSync ? new Date(b.lastSync).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Nunca';
         const card = document.createElement('div');
         card.className = 'bank-card';
@@ -1781,9 +1883,9 @@ async function renderBancos() {
             <div class="bank-card-header">
                 <div class="bank-card-identity">
                     <div class="bank-logo-badge" style="background:${brand.gradient};">${esc(brand.abbr)}</div>
-                    <div>
-                        <strong>${esc(b.instituicao)}</strong>
-                        <span>${esc(b.tipoConta)} · ${esc(b.agenciaConta || 'Conta API')}</span>
+                    <div class="bank-card-title-wrap">
+                        <strong>${esc(bankDisplayName)}</strong>
+                        <span title="${esc(b.tipoConta)} · ${esc(b.agenciaConta || 'Conta API')}">${esc(b.tipoConta)} · ${esc(b.agenciaConta || 'Conta API')}</span>
                     </div>
                 </div>
                 <span class="status-badge status-success"><span class="status-dot"></span> ${esc(b.status || 'Conectada')}</span>
@@ -2011,16 +2113,17 @@ async function syncPluggyItem(itemId, silent = false) {
             `${t.data}|${normalizeStr(t.descricao)}|${Number(parseFloat(t.valor) || 0).toFixed(2)}|${t.tipo}`
         ));
 
-        // 1. Atualiza / cria contas bancárias e cartões de crédito
+        // 1. Atualiza / cria contas bancárias e cartões de crédito com nome real da instituição
         const accounts = Array.isArray(data.accounts) ? data.accounts : [];
         for (const acc of accounts) {
             const isCard = acc.type === 'CREDIT';
+            const resolvedInst = resolveBankName(acc.institution || data.institution, acc.name || acc.number || '');
             const matchBank = existingBanks.find(b =>
                 (b.pluggyAccountId && b.pluggyAccountId === acc.pluggyAccountId) ||
-                (b.pluggyItemId === itemId && b.tipoConta === (isCard ? 'Cartão de Crédito' : 'Conta Corrente'))
+                (b.pluggyItemId === itemId && resolveBankName(b.instituicao, b.agenciaConta) === resolvedInst && b.tipoConta === (isCard ? 'Cartão de Crédito' : 'Conta Corrente'))
             );
             const bankPayload = {
-                instituicao: data.institution || 'Open Finance',
+                instituicao: resolvedInst,
                 tipoConta: isCard ? 'Cartão de Crédito' : (acc.subtype === 'SAVINGS_ACCOUNT' ? 'Conta Poupança' : 'Conta Corrente'),
                 metodo: 'Open Finance (Pluggy OAuth2)',
                 agenciaConta: acc.name || acc.number || (isCard ? 'Cartão Open Finance' : 'Conta Open Finance'),
@@ -2058,6 +2161,7 @@ async function syncPluggyItem(itemId, silent = false) {
 
             const catInfo = autoCategorize(tx.descricao, tipo);
             const finalStatus = isFutureDateIso(tx.data) ? 'Pendente' : (tx.status || 'Confirmado');
+            const txBankName = resolveBankName(tx.institution || data.institution, tx.accountName || '');
             await upsertDoc('transactions', {
                 tipo,
                 classificacao: tipo === 'receita' ? (catInfo.cls || 'Ativa') : '',
@@ -2065,7 +2169,7 @@ async function syncPluggyItem(itemId, silent = false) {
                 valor: tx.valor,
                 data: tx.data,
                 categoria: tx.accountType === 'CREDIT' && catInfo.cat === 'Outros' ? 'Cartão' : catInfo.cat,
-                conta: data.institution || 'Open Finance',
+                conta: txBankName,
                 metodo: tx.metodo || 'Open Finance',
                 recorrencia: 'Única',
                 status: finalStatus,

@@ -1142,16 +1142,31 @@ h2 {
     display: flex;
     align-items: center;
     gap: 12px;
+    min-width: 0;
+    flex: 1;
+}
+
+.bank-card-title-wrap {
+    min-width: 0;
+    flex: 1;
 }
 
 .bank-card-identity strong {
     display: block;
     font-size: 15.5px;
     color: var(--text-main);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .bank-card-identity span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
     font-size: 12px;
+    line-height: 1.35;
     color: var(--text-sec);
 }
 
@@ -1188,7 +1203,8 @@ h2 {
 .bank-card-actions {
     display: flex;
     gap: 8px;
-    padding-top: 6px;
+    padding-top: 8px;
+    margin-top: auto;
     border-top: 1px solid var(--border-color);
 }
 

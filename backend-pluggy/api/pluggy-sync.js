@@ -32,6 +32,75 @@ async function getPluggyApiKey() {
     return authData.apiKey;
 }
 
+function resolveInstitutionFromText(primaryText, fallbackText) {
+    const normalize = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const isAggregator = s => /meupluggy|pluggy|open finance|open banking/.test(s);
+    const p = normalize(primaryText);
+    const f = normalize(fallbackText);
+    const hay = isAggregator(f) ? `${p} ${f}` : `${p} ${f}`;
+
+    const rules = [
+        [/pic\s*pay/, 'PicPay'],
+        [/itau|itaucard|unibanco|personnalite|uniclass|credicard|\biti\b/, 'Itaú'],
+        [/nubank|nu pagamentos|nu financeira|ultravioleta/, 'Nubank'],
+        [/banco inter|intermedium|\binter\b/, 'Banco Inter'],
+        [/santander|getnet/, 'Santander'],
+        [/\bnext\b/, 'Next'],
+        [/bradesco|bradescard/, 'Bradesco'],
+        [/banco do brasil|ourocard|\bbb\b/, 'Banco do Brasil'],
+        [/caixa economica|\bcaixa\b|\bcef\b/, 'Caixa'],
+        [/c6\s*bank|\bc6\b/, 'C6 Bank'],
+        [/mercado\s*pago|mercadopago|\bmeli\b/, 'Mercado Pago'],
+        [/pag\s*bank|pagseguro/, 'PagBank'],
+        [/\bxp\b|xp investimentos|banco xp/, 'XP Investimentos'],
+        [/btg|pactual/, 'BTG Pactual'],
+        [/sicredi/, 'Sicredi'],
+        [/sicoob|bancoob/, 'Sicoob'],
+        [/unicred/, 'Unicred'],
+        [/ailos|viacredi/, 'Ailos'],
+        [/\bneon\b/, 'Neon'],
+        [/will\s*bank|\bwill\b/, 'Will Bank'],
+        [/\bcora\b/, 'Cora'],
+        [/asaas/, 'Asaas'],
+        [/\bstone\b/, 'Stone'],
+        [/\befi\b|gerencianet/, 'Efí Bank'],
+        [/infinite\s*pay|cloudwalk/, 'InfinitePay'],
+        [/recarga\s*pay/, 'RecargaPay'],
+        [/banrisul/, 'Banrisul'],
+        [/safra/, 'Banco Safra'],
+        [/original/, 'Banco Original'],
+        [/banco\s*pan|\bpan\b/, 'Banco Pan'],
+        [/\bbmg\b/, 'Banco BMG'],
+        [/daycoval/, 'Banco Daycoval'],
+        [/\bbrb\b|banco de brasilia/, 'BRB'],
+        [/sofisa/, 'Banco Sofisa'],
+        [/banco\s*bv|\bbv\b|votorantim/, 'Banco BV'],
+        [/digio/, 'Digio'],
+        [/porto\s*bank|porto\s*seguro/, 'Porto Bank'],
+        [/99\s*pay/, '99Pay'],
+        [/\brico\b/, 'Rico'],
+        [/\bclear\b/, 'Clear'],
+        [/agora/, 'Ágora'],
+        [/genial/, 'Genial'],
+        [/\btoro\b/, 'Toro'],
+        [/nomad/, 'Nomad'],
+        [/avenue/, 'Avenue'],
+        [/\bwise\b|transferwise/, 'Wise'],
+        [/binance/, 'Binance'],
+        [/mercado\s*bitcoin/, 'Mercado Bitcoin'],
+        [/coinbase/, 'Coinbase']
+    ];
+
+    for (const [rx, name] of rules) {
+        if (rx.test(p)) return name;
+    }
+    for (const [rx, name] of rules) {
+        if (rx.test(hay)) return name;
+    }
+    if (fallbackText && !isAggregator(f)) return fallbackText;
+    return primaryText || fallbackText || 'Open Finance';
+}
+
 export default async function handler(req, res) {
     setCors(req, res);
     if (req.method === 'OPTIONS') return res.status(200).end();
@@ -66,8 +135,14 @@ export default async function handler(req, res) {
 
         const allTransactions = [];
 
+        const connectorName = itemData.connector?.name || 'Open Finance';
+
         // 3. Busca extratos e lançamentos de cartão de cada conta
         for (const acc of accounts) {
+            const accBankName = resolveInstitutionFromText(
+                `${acc.marketingName || ''} ${acc.name || ''}`,
+                connectorName
+            );
             const txUrl = `https://api.pluggy.ai/transactions?accountId=${encodeURIComponent(acc.id)}&from=${fromIso}&pageSize=500`;
             const txRes = await fetch(txUrl, { headers });
             if (!txRes.ok) continue;
@@ -93,6 +168,7 @@ export default async function handler(req, res) {
                     accountId: acc.id,
                     accountType: acc.type,
                     accountName: acc.name || (isCreditCard ? 'Cartão de Crédito' : 'Conta Corrente'),
+                    institution: accBankName,
                     data: (tx.date || '').split('T')[0],
                     descricao: (tx.description || tx.descriptionRaw || 'Lançamento Open Finance').trim(),
                     valor: Math.abs(rawAmount),
@@ -106,7 +182,8 @@ export default async function handler(req, res) {
 
         const normalizedAccounts = accounts.map(acc => ({
             pluggyAccountId: acc.id,
-            name: acc.name,
+            institution: resolveInstitutionFromText(`${acc.marketingName || ''} ${acc.name || ''}`, connectorName),
+            name: acc.marketingName || acc.name,
             type: acc.type, // BANK ou CREDIT
             subtype: acc.subtype,
             number: acc.number || '',
@@ -120,7 +197,7 @@ export default async function handler(req, res) {
         return res.status(200).json({
             ok: true,
             itemId,
-            institution: itemData.connector?.name || 'Banco Open Finance',
+            institution: resolveInstitutionFromText(normalizedAccounts[0]?.institution || '', connectorName),
             status: itemData.status || 'UPDATED',
             lastUpdatedAt: itemData.lastUpdatedAt || new Date().toISOString(),
             accounts: normalizedAccounts,
