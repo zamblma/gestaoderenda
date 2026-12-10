@@ -1874,6 +1874,13 @@ async function renderBancos() {
         const card = document.createElement('div');
         card.className = 'bank-card';
         const isCard = b.tipoConta === 'Cartão de Crédito' || b.pluggyAccountType === 'CREDIT';
+        const pluggyItemId = b.pluggyItemId || (/^[0-9a-f-]{32,}$/i.test(b.apiKey || '') ? b.apiKey : '');
+        const stText = b.status || 'Conectada';
+        const stBadgeCls = /reautorizar|erro|expirad/i.test(stText)
+            ? 'status-error'
+            : /atualiz|pendente|aguard/i.test(stText)
+                ? 'status-warning'
+                : 'status-success';
         const balanceLabel = isCard ? 'Fatura Atual' : 'Saldo Sincronizado';
         const cardExtra = (isCard && b.creditLimit)
             ? `<div style="font-size:11px; color:var(--text-sec); margin-top:3px;">Limite: ${formatMoney(b.creditLimit)}${b.balanceDueDate ? ' · Venc. ' + formatDate(b.balanceDueDate) : ''}</div>`
@@ -1888,7 +1895,7 @@ async function renderBancos() {
                         <span title="${esc(b.tipoConta)} · ${esc(b.agenciaConta || 'Conta API')}">${esc(b.tipoConta)} · ${esc(b.agenciaConta || 'Conta API')}</span>
                     </div>
                 </div>
-                <span class="status-badge status-success"><span class="status-dot"></span> ${esc(b.status || 'Conectada')}</span>
+                <span class="status-badge ${stBadgeCls}"><span class="status-dot"></span> ${esc(stText)}</span>
             </div>
             <div class="bank-card-balance">
                 <div>
@@ -1904,6 +1911,7 @@ async function renderBancos() {
             </div>
             <div class="bank-card-actions">
                 <button class="btn btn-primary btn-sm" style="flex:1; justify-content:center;" onclick="syncBankAccount('${esc(b.id)}')"><i class="fa-solid fa-arrows-rotate"></i> Sincronizar API</button>
+                ${pluggyItemId ? `<button class="btn btn-outline btn-sm" onclick="reconnectPluggyBank('${esc(b.id)}')" title="Reautorizar / Forçar nova coleta pelo Pluggy Connect"><i class="fa-solid fa-plug-circle-bolt"></i></button>` : ''}
                 <button class="btn btn-outline btn-sm" onclick="openBankModal('${esc(b.id)}')" title="Configurar API / Editar"><i class="fa-solid fa-key"></i></button>
                 <button class="btn btn-outline btn-sm" style="color:var(--error);" onclick="deleteBankConnection('${esc(b.id)}')" title="Desconectar"><i class="fa-solid fa-link-slash"></i></button>
             </div>
@@ -2070,14 +2078,14 @@ async function launchPluggyConnect(existingItemId) {
         appendApiLog('Connect Token recebido! Abrindo widget oficial do Pluggy Open Finance...', 'ok');
         await loadPluggySdk();
 
-        const pluggyConnect = new window.PluggyConnect({
+        const widgetOpts = {
             connectToken: data.accessToken,
             includeSandbox: false,
             onSuccess: async (itemData) => {
-                const itemId = itemData?.item?.id;
-                appendApiLog(`Banco autorizado no Open Finance! Item ID: ${itemId}`, 'ok');
-                showToast('Banco autorizado! Puxando contas, faturas e extratos...', 'success');
-                if (itemId) await syncPluggyItem(itemId, false);
+                const itemId = itemData?.item?.id || existingItemId;
+                appendApiLog(`Banco autorizado/atualizado no Open Finance! Item ID: ${itemId}`, 'ok');
+                showToast('Banco autorizado! Puxando contas, faturas e extratos atualizados...', 'success');
+                if (itemId) await syncPluggyItem(itemId, false, false, 0);
             },
             onError: (err) => {
                 appendApiLog(`Erro no Pluggy Connect: ${err?.message || 'cancelado'}`, 'err');
@@ -2086,7 +2094,9 @@ async function launchPluggyConnect(existingItemId) {
             onClose: () => {
                 appendApiLog('Janela do Pluggy Connect fechada.', 'info');
             }
-        });
+        };
+        if (existingItemId) widgetOpts.updateItem = existingItemId;
+        const pluggyConnect = new window.PluggyConnect(widgetOpts);
         pluggyConnect.init();
     } catch (err) {
         appendApiLog(`Falha ao iniciar Pluggy Connect: ${err.message}`, 'err');
@@ -2094,16 +2104,31 @@ async function launchPluggyConnect(existingItemId) {
     }
 }
 
-async function syncPluggyItem(itemId, silent = false, forceRefresh = false) {
+async function reconnectPluggyBank(bankId) {
+    const banks = await loadBanks();
+    const bank = banks.find(b => b.id === bankId);
+    if (!bank) return;
+    const itemId = bank.pluggyItemId || (/^[0-9a-f-]{32,}$/i.test(bank.apiKey || '') ? bank.apiKey : '');
+    if (!itemId) {
+        showToast('Esta conta não possui vínculo Pluggy. Use "Conectar via Pluggy" no topo.', 'warning');
+        return;
+    }
+    appendApiLog(`Abrindo Pluggy Connect para atualizar/reautorizar ${bank.instituicao} (Item ${itemId})...`, 'info');
+    await launchPluggyConnect(itemId);
+}
+
+async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retryCount = 0) {
     const proxyBase = getPluggyProxyBaseUrl();
     if (!proxyBase || !itemId) return { imported: 0, skipped: 0, accounts: 0 };
 
     try {
         if (!silent) {
             appendApiLog(
-                forceRefresh
-                    ? `Solicitando coleta de novos PIX/extratos no banco via Pluggy (Item ${itemId})...`
-                    : `Sincronizando extratos e faturas na Pluggy (Item ${itemId})...`,
+                retryCount > 0
+                    ? `Verificando se o banco concluiu a atualização na Pluggy (tentativa ${retryCount}/4)...`
+                    : forceRefresh
+                        ? `Solicitando coleta de novos PIX/extratos no banco via Pluggy (Item ${itemId})...`
+                        : `Sincronizando extratos e faturas na Pluggy (Item ${itemId})...`,
                 'info'
             );
         }
@@ -2113,6 +2138,9 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false) {
         if (!res.ok || !data.ok) {
             throw new Error(data.error || `HTTP ${res.status}`);
         }
+
+        const needsReconnect = data.refreshStatus === 'needs_reconnect' || ['LOGIN_ERROR', 'OUTDATED', 'WAITING_USER_INPUT'].includes(data.status);
+        const cardStatusLabel = needsReconnect ? 'Reautorizar' : (data.updating ? 'Atualizando' : 'Conectada');
 
         const existingBanks = await loadBanks();
         const existingTxs = await fetchCollection('transactions');
@@ -2130,7 +2158,7 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false) {
         const accounts = Array.isArray(data.accounts) ? data.accounts : [];
         for (const acc of accounts) {
             const isCard = acc.type === 'CREDIT';
-            const resolvedInst = resolveBankName(acc.institution || data.institution, acc.name || acc.number || '');
+            const resolvedInst = String(resolveBankName(acc.institution || data.institution, acc.name || acc.number || '')).slice(0, 78);
             const matchBank = existingBanks.find(b =>
                 (b.pluggyAccountId && b.pluggyAccountId === acc.pluggyAccountId) ||
                 (b.pluggyItemId === itemId && resolveBankName(b.instituicao, b.agenciaConta) === resolvedInst && b.tipoConta === (isCard ? 'Cartão de Crédito' : 'Conta Corrente'))
@@ -2139,7 +2167,7 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false) {
                 instituicao: resolvedInst,
                 tipoConta: isCard ? 'Cartão de Crédito' : (acc.subtype === 'SAVINGS_ACCOUNT' ? 'Conta Poupança' : 'Conta Corrente'),
                 metodo: 'Open Finance (Pluggy OAuth2)',
-                agenciaConta: acc.name || acc.number || (isCard ? 'Cartão Open Finance' : 'Conta Open Finance'),
+                agenciaConta: String(acc.name || acc.number || (isCard ? 'Cartão Open Finance' : 'Conta Open Finance')).slice(0, 120),
                 saldo: parseFloat(acc.balance) || 0,
                 creditLimit: acc.creditLimit ?? null,
                 balanceDueDate: acc.balanceDueDate ? String(acc.balanceDueDate).split('T')[0] : null,
@@ -2148,27 +2176,30 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false) {
                 pluggyAccountId: acc.pluggyAccountId,
                 pluggyAccountType: acc.type,
                 autoSync: true,
-                status: 'Conectada',
+                status: cardStatusLabel,
                 lastSync: new Date().toISOString()
             };
             if (matchBank) bankPayload.id = matchBank.id;
             await upsertDoc('banks', bankPayload);
         }
 
-        // 2. Importa extratos bancários e compras/faturas de cartão sem duplicar
+        // 2. Importa extratos bancários e compras/faturas de cartão sem duplicar (com proteção contra falha individual)
         const txs = Array.isArray(data.transactions) ? data.transactions : [];
         let imported = 0;
         let skipped = 0;
+        let failedSaves = 0;
+        let firstSaveErr = '';
         for (const tx of txs) {
             if (!tx.data || !tx.valor) continue;
+            const safeDesc = String(tx.descricao || 'Lançamento Open Finance').trim().slice(0, 175);
             let tipo = tx.tipo === 'receita' ? 'receita' : 'despesa';
-            if (tipo === 'receita' && isLikelyDebitDescription(tx.descricao)) tipo = 'despesa';
+            if (tipo === 'receita' && isLikelyDebitDescription(safeDesc)) tipo = 'despesa';
 
             if (tx.pluggyTxId && existingPluggyIds.has(tx.pluggyTxId)) {
                 skipped++;
                 continue;
             }
-            const key = `${tx.data}|${normalizeStr(tx.descricao)}|${Number(tx.valor).toFixed(2)}|${tipo}`;
+            const key = `${tx.data}|${normalizeStr(safeDesc)}|${Number(tx.valor).toFixed(2)}|${tipo}`;
             if (manualKeyCounts[key] > 0) {
                 manualKeyCounts[key]--;
                 skipped++;
@@ -2176,40 +2207,87 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false) {
             }
             if (tx.pluggyTxId) existingPluggyIds.add(tx.pluggyTxId);
 
-            const catInfo = autoCategorize(tx.descricao, tipo);
+            const catInfo = autoCategorize(safeDesc, tipo);
             const finalStatus = isFutureDateIso(tx.data) ? 'Pendente' : (tx.status || 'Confirmado');
-            const txBankName = resolveBankName(tx.institution || data.institution, tx.accountName || '');
-            await upsertDoc('transactions', {
-                tipo,
-                classificacao: tipo === 'receita' ? (catInfo.cls || 'Ativa') : '',
-                descricao: tx.descricao,
-                valor: tx.valor,
-                data: tx.data,
-                categoria: tx.accountType === 'CREDIT' && catInfo.cat === 'Outros' ? 'Cartão' : catInfo.cat,
-                conta: txBankName,
-                metodo: tx.metodo || 'Open Finance',
-                recorrencia: 'Única',
-                status: finalStatus,
-                source: 'Pluggy Open Finance',
-                pluggyTxId: tx.pluggyTxId || ''
-            });
-            imported++;
+            const txBankName = String(resolveBankName(tx.institution || data.institution, tx.accountName || '')).slice(0, 78);
+            try {
+                await upsertDoc('transactions', {
+                    tipo,
+                    classificacao: tipo === 'receita' ? (catInfo.cls || 'Ativa') : '',
+                    descricao: safeDesc,
+                    valor: Number(tx.valor),
+                    data: tx.data,
+                    categoria: tx.accountType === 'CREDIT' && catInfo.cat === 'Outros' ? 'Cartão' : catInfo.cat,
+                    conta: txBankName,
+                    metodo: tx.metodo || 'Open Finance',
+                    recorrencia: 'Única',
+                    status: finalStatus,
+                    source: 'Pluggy Open Finance',
+                    pluggyTxId: tx.pluggyTxId || ''
+                });
+                imported++;
+            } catch (saveErr) {
+                failedSaves++;
+                if (!firstSaveErr) firstSaveErr = saveErr.message || String(saveErr);
+            }
         }
 
-        const updatedTime = data.lastUpdatedAt ? new Date(data.lastUpdatedAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-        const refreshNote = data.refreshStatus === 'cooldown'
-            ? ' (Pluggy permite nova coleta no banco a cada 1h)'
-            : data.updating
-                ? ' (Banco ainda enviando dados novos — re-checando em 10s...)'
-                : '';
-        const msg = `${data.institution}: ${accounts.length} conta(s)/cartão(ões), ${txs.length} no extrato Pluggy → ${imported} novo(s)${skipped ? `, ${skipped} já salvo(s)` : ''}${updatedTime ? ` · Última coleta: ${updatedTime}` : ''}${refreshNote}`;
-        appendApiLog(msg, 'ok');
-        invalidateAndRefreshCurrent();
-        if (!silent) showToast(msg, 'success');
+        // 3. Log detalhado de diagnóstico no console da API
+        const updatedTime = data.lastUpdatedAt ? new Date(data.lastUpdatedAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+        const execTag = data.executionStatus ? ` / ${data.executionStatus}` : '';
+        appendApiLog(
+            `[${data.institution}] Pluggy status: ${data.status}${execTag} · Refresh: ${data.refreshStatus} · Coleta no banco: ${updatedTime}`,
+            needsReconnect ? 'warn' : 'info'
+        );
+        if (data.itemError) {
+            appendApiLog(`Aviso do conector Pluggy: ${data.itemError}`, 'warn');
+        }
+        if (data.refreshMessage) {
+            appendApiLog(`Refresh Pluggy: ${data.refreshMessage}`, 'warn');
+        }
+        if (Array.isArray(data.diagnostics)) {
+            data.diagnostics.forEach(d => {
+                const newestStr = d.newestDate ? formatDate(d.newestDate) : 'nenhum';
+                const errPart = d.error ? ` · ERRO: ${d.error}` : '';
+                appendApiLog(
+                    `↳ ${d.institution} (${d.name}): ${d.endpoint.toUpperCase()} HTTP ${d.httpStatus} · ${d.txCount} lançamento(s) · Mais recente na Pluggy: ${newestStr}${errPart}`,
+                    d.error ? 'err' : 'info'
+                );
+            });
+        }
+        if (failedSaves > 0) {
+            appendApiLog(`⚠ ${failedSaves} lançamento(s) falharam ao salvar no Firebase: ${firstSaveErr}`, 'err');
+        }
 
-        // Se o banco ainda estava atualizando (UPDATING), re-busca automaticamente após 10s
-        if (data.updating && forceRefresh) {
-            setTimeout(() => syncPluggyItem(itemId, false, false), 10000);
+        const newestLabel = data.newestTxDate ? formatDate(data.newestTxDate) : '';
+        const refreshNote = data.refreshStatus === 'cooldown'
+            ? ' (Pluggy permite 1 coleta manual/hora — use o ícone de tomada 🔌 para forçar via widget)'
+            : data.updating
+                ? ` (Banco ainda processando — nova checagem em 10s [${retryCount + 1}/4]...)`
+                : '';
+        const msg = `${data.institution}: ${accounts.length} conta(s), ${txs.length} no extrato Pluggy → ${imported} novo(s)${skipped ? `, ${skipped} já salvo(s)` : ''}${newestLabel ? ` · Mais recente: ${newestLabel}` : ''}${refreshNote}`;
+        appendApiLog(msg, failedSaves > 0 ? 'warn' : 'ok');
+
+        const todayIso = getTodayIsoDate();
+        if (imported === 0 && !data.updating && data.newestTxDate && data.newestTxDate < todayIso) {
+            appendApiLog(
+                `Nota: o lançamento mais recente devolvido pela API do banco via Pluggy é de ${newestLabel}. Clique no ícone de tomada (🔌) no card do banco para reautorizar/forçar atualização direta no Pluggy Connect.`,
+                'warn'
+            );
+        }
+
+        invalidateAndRefreshCurrent();
+        if (!silent) {
+            if (needsReconnect) {
+                showToast(`${data.institution} precisa ser reautorizado no Pluggy (status: ${data.status}). Clique no ícone de tomada 🔌 no card do banco!`, 'warning');
+            } else {
+                showToast(msg, imported > 0 ? 'success' : 'info');
+            }
+        }
+
+        // Se o banco ainda estava atualizando (UPDATING), re-checa automaticamente até 4 vezes (total ~45s)
+        if (data.updating && retryCount < 4) {
+            setTimeout(() => syncPluggyItem(itemId, false, false, retryCount + 1), 10000);
         }
         return { imported, skipped, accounts: accounts.length };
     } catch (err) {
@@ -2812,7 +2890,7 @@ async function importParsedStatement() {
         await upsertDoc('transactions', {
             tipo: r.tipo,
             classificacao: r.classificacao,
-            descricao: r.descricao,
+            descricao: String(r.descricao || 'Lançamento').trim().slice(0, 175),
             valor: r.valor,
             data: r.data,
             categoria: r.categoria,

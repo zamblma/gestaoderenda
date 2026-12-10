@@ -1,5 +1,5 @@
 // Vercel Serverless Function — Puxa contas, saldos, faturas de cartão e extratos da Pluggy
-// Endpoint: GET /api/pluggy-sync?itemId=<ITEM_ID>&days=60
+// Endpoint: GET /api/pluggy-sync?itemId=<ITEM_ID>&days=60&refresh=1
 
 function setCors(req, res) {
     const allowed = (process.env.ALLOWED_ORIGIN || 'https://zamblma.github.io').trim().replace(/\/+$/, '');
@@ -37,7 +37,7 @@ function resolveInstitutionFromText(primaryText, fallbackText) {
     const isAggregator = s => /meupluggy|pluggy|open finance|open banking/.test(s);
     const p = normalize(primaryText);
     const f = normalize(fallbackText);
-    const hay = isAggregator(f) ? `${p} ${f}` : `${p} ${f}`;
+    const hay = `${p} ${f}`;
 
     const rules = [
         [/pic\s*pay/, 'PicPay'],
@@ -78,6 +78,9 @@ function resolveInstitutionFromText(primaryText, fallbackText) {
         [/digio/, 'Digio'],
         [/porto\s*bank|porto\s*seguro/, 'Porto Bank'],
         [/99\s*pay/, '99Pay'],
+        [/carrefour/, 'Banco Carrefour'],
+        [/ame\s*digital/, 'Ame Digital'],
+        [/\bbs2\b/, 'BS2'],
         [/\brico\b/, 'Rico'],
         [/\bclear\b/, 'Clear'],
         [/agora/, 'Ágora'],
@@ -101,6 +104,77 @@ function resolveInstitutionFromText(primaryText, fallbackText) {
     return primaryText || fallbackText || 'Open Finance';
 }
 
+function resolveNextV2Url(nextVal) {
+    if (!nextVal || typeof nextVal !== 'string') return null;
+    if (nextVal.startsWith('http://') || nextVal.startsWith('https://')) return nextVal;
+    if (nextVal.startsWith('/')) return `https://api.pluggy.ai${nextVal}`;
+    if (nextVal.startsWith('?')) return `https://api.pluggy.ai/v2/transactions${nextVal}`;
+    return `https://api.pluggy.ai/v2/transactions?${nextVal}`;
+}
+
+function buildTxDescription(tx) {
+    let base = String(tx.description || tx.descriptionRaw || 'Lançamento Open Finance').trim();
+    const counterparty = tx.paymentData?.receiver?.name || tx.paymentData?.payer?.name || '';
+    if (counterparty && base.length <= 28 && !base.toLowerCase().includes(counterparty.toLowerCase().slice(0, 10))) {
+        base = `${base} — ${counterparty.trim()}`;
+    }
+    return base.slice(0, 175);
+}
+
+async function fetchAccountTransactions(accId, fromIso, toIso, headers) {
+    // 1. Tenta endpoint oficial atual: GET /v2/transactions (cursor-based pagination)
+    const rawTxs = [];
+    let usedEndpoint = 'v2';
+    let lastStatus = 200;
+    let errorMsg = null;
+
+    let nextUrl = `https://api.pluggy.ai/v2/transactions?accountId=${encodeURIComponent(accId)}&dateFrom=${fromIso}&dateTo=${toIso}`;
+    let pageCount = 0;
+    let v2Failed = false;
+
+    while (nextUrl && pageCount < 8) {
+        const res = await fetch(nextUrl, { headers });
+        lastStatus = res.status;
+        if (!res.ok) {
+            const errTxt = await res.text().catch(() => '');
+            errorMsg = `v2 HTTP ${res.status}: ${errTxt.slice(0, 140)}`;
+            if (pageCount === 0) v2Failed = true;
+            break;
+        }
+        const data = await res.json();
+        const batch = Array.isArray(data.results) ? data.results : [];
+        rawTxs.push(...batch);
+        nextUrl = resolveNextV2Url(data.next);
+        pageCount++;
+    }
+
+    // 2. Fallback para GET /transactions (v1) caso /v2/transactions não responda 200 na primeira página
+    if (v2Failed) {
+        usedEndpoint = 'v1';
+        errorMsg = null;
+        let page = 1;
+        let totalPages = 1;
+        while (page <= totalPages && page <= 5) {
+            const v1Url = `https://api.pluggy.ai/transactions?accountId=${encodeURIComponent(accId)}&from=${fromIso}&to=${toIso}&pageSize=500&page=${page}`;
+            const res = await fetch(v1Url, { headers });
+            lastStatus = res.status;
+            if (!res.ok) {
+                const errTxt = await res.text().catch(() => '');
+                errorMsg = `v1 HTTP ${res.status}: ${errTxt.slice(0, 140)}`;
+                usedEndpoint = 'error';
+                break;
+            }
+            const data = await res.json();
+            totalPages = parseInt(data.totalPages || '1', 10) || 1;
+            const batch = Array.isArray(data.results) ? data.results : [];
+            rawTxs.push(...batch);
+            page++;
+        }
+    }
+
+    return { rawTxs, usedEndpoint, lastStatus, errorMsg };
+}
+
 export default async function handler(req, res) {
     setCors(req, res);
     if (req.method === 'OPTIONS') return res.status(200).end();
@@ -117,8 +191,9 @@ export default async function handler(req, res) {
         const apiKey = await getPluggyApiKey();
         const headers = { 'X-API-KEY': apiKey };
 
-        // 0. Se solicitado (?refresh=1), dispara coleta real na Pluggy via PATCH /items/{id}
+        // 0. Se solicitado (?refresh=1), dispara coleta real no banco via PATCH /items/{id}
         let refreshStatus = 'not_requested';
+        let refreshMessage = '';
         if (wantRefresh) {
             try {
                 const patchRes = await fetch(`https://api.pluggy.ai/items/${encodeURIComponent(itemId)}`, {
@@ -126,25 +201,30 @@ export default async function handler(req, res) {
                     headers: { 'Content-Type': 'application/json', 'X-API-KEY': apiKey },
                     body: '{}'
                 });
+                const patchBody = await patchRes.json().catch(() => ({}));
                 if (patchRes.ok) {
                     refreshStatus = 'triggered';
                 } else if (patchRes.status === 409) {
-                    refreshStatus = 'cooldown'; // Limite oficial da Pluggy (~1h entre refreshes manuais)
+                    refreshStatus = 'cooldown';
+                    refreshMessage = patchBody?.message || 'Limite de 1 coleta manual por hora da Pluggy atingido.';
                 } else if (patchRes.status === 400) {
                     refreshStatus = 'needs_reconnect';
+                    refreshMessage = patchBody?.message || 'Conexão requer atualização/reautorização pelo widget Pluggy.';
                 } else {
                     refreshStatus = `http_${patchRes.status}`;
+                    refreshMessage = patchBody?.message || `HTTP ${patchRes.status}`;
                 }
             } catch (e) {
                 refreshStatus = 'error';
+                refreshMessage = e.message;
             }
         }
 
-        // 1. Dados da instituição (Item) — se disparou refresh, aguarda até ~6s para receber pronto
+        // 1. Dados da instituição (Item) — se disparou refresh, aguarda até ~4.5s para ver se já concluiu
         let itemData = null;
         const maxChecks = refreshStatus === 'triggered' ? 4 : 1;
         for (let attempt = 0; attempt < maxChecks; attempt++) {
-            if (attempt > 0) await new Promise(r => setTimeout(r, 2000));
+            if (attempt > 0) await new Promise(r => setTimeout(r, 1500));
             const itemRes = await fetch(`https://api.pluggy.ai/items/${encodeURIComponent(itemId)}`, { headers });
             itemData = await itemRes.json();
             if (!itemRes.ok) {
@@ -158,62 +238,78 @@ export default async function handler(req, res) {
         const accData = await accRes.json();
         const accounts = Array.isArray(accData.results) ? accData.results : [];
 
-        // Janela de datas para transações
+        // Janela de datas: de (hoje - days) até (hoje + 30 dias) para incluir PIX de hoje em UTC e lançamentos agendados/pendentes
         const now = new Date();
         const fromDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+        const toDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
         const fromIso = fromDate.toISOString().split('T')[0];
+        const toIso = toDate.toISOString().split('T')[0];
 
         const allTransactions = [];
-
+        const diagnostics = [];
         const connectorName = itemData.connector?.name || 'Open Finance';
+        let globalNewestDate = '';
 
-        // 3. Busca extratos e lançamentos de cartão de cada conta (com paginação)
+        // 3. Busca extratos e lançamentos de cartão de cada conta (v2 cursor + fallback v1)
         for (const acc of accounts) {
             const accBankName = resolveInstitutionFromText(
                 `${acc.marketingName || ''} ${acc.name || ''}`,
                 connectorName
             );
-            let page = 1;
-            let totalPages = 1;
-            while (page <= totalPages && page <= 5) {
-                const txUrl = `https://api.pluggy.ai/transactions?accountId=${encodeURIComponent(acc.id)}&from=${fromIso}&pageSize=500&page=${page}`;
-                const txRes = await fetch(txUrl, { headers });
-                if (!txRes.ok) break;
-                const txData = await txRes.json();
-                totalPages = parseInt(txData.totalPages || '1', 10) || 1;
-                const results = Array.isArray(txData.results) ? txData.results : [];
+            const { rawTxs, usedEndpoint, lastStatus, errorMsg } = await fetchAccountTransactions(acc.id, fromIso, toIso, headers);
 
-                for (const tx of results) {
-                    const isCreditCard = acc.type === 'CREDIT';
-                    // Na Pluggy: em conta BANK, DEBIT é saída e CREDIT é entrada;
-                    // em cartão CREDIT, compras (DEBIT ou amount > 0) são despesas, pagamentos/estornos são créditos.
-                    const rawAmount = parseFloat(tx.amount) || 0;
-                    if (rawAmount === 0) continue;
+            let accNewest = '';
+            let accOldest = '';
+            let accValidCount = 0;
 
-                    let tipo = 'despesa';
-                    if (isCreditCard) {
-                        tipo = (tx.type === 'CREDIT' || rawAmount < 0) ? 'receita' : 'despesa';
-                    } else {
-                        tipo = (tx.type === 'CREDIT' || (tx.type !== 'DEBIT' && rawAmount > 0)) ? 'receita' : 'despesa';
-                    }
+            for (const tx of rawTxs) {
+                const isCreditCard = acc.type === 'CREDIT';
+                const rawAmount = parseFloat(tx.amountInAccountCurrency ?? tx.amount) || 0;
+                if (rawAmount === 0) continue;
 
-                    allTransactions.push({
-                        pluggyTxId: tx.id,
-                        accountId: acc.id,
-                        accountType: acc.type,
-                        accountName: acc.name || (isCreditCard ? 'Cartão de Crédito' : 'Conta Corrente'),
-                        institution: accBankName,
-                        data: (tx.date || '').split('T')[0],
-                        descricao: (tx.description || tx.descriptionRaw || 'Lançamento Open Finance').trim(),
-                        valor: Math.abs(rawAmount),
-                        tipo,
-                        metodo: isCreditCard ? 'Cartão de Crédito' : 'Open Finance',
-                        status: tx.status === 'PENDING' ? 'Pendente' : 'Confirmado',
-                        pluggyCategory: tx.category || ''
-                    });
+                let tipo = 'despesa';
+                if (isCreditCard) {
+                    tipo = (tx.type === 'CREDIT' || rawAmount < 0) ? 'receita' : 'despesa';
+                } else {
+                    tipo = (tx.type === 'CREDIT' || (tx.type !== 'DEBIT' && rawAmount > 0)) ? 'receita' : 'despesa';
                 }
-                page++;
+
+                const txDate = String(tx.date || '').split('T')[0];
+                if (txDate) {
+                    if (!accNewest || txDate > accNewest) accNewest = txDate;
+                    if (!accOldest || txDate < accOldest) accOldest = txDate;
+                    if (!globalNewestDate || txDate > globalNewestDate) globalNewestDate = txDate;
+                }
+
+                accValidCount++;
+                allTransactions.push({
+                    pluggyTxId: tx.id,
+                    accountId: acc.id,
+                    accountType: acc.type,
+                    accountName: acc.marketingName || acc.name || (isCreditCard ? 'Cartão de Crédito' : 'Conta Corrente'),
+                    institution: accBankName,
+                    data: txDate,
+                    descricao: buildTxDescription(tx),
+                    valor: Math.abs(rawAmount),
+                    tipo,
+                    metodo: isCreditCard ? 'Cartão de Crédito' : 'Open Finance',
+                    status: tx.status === 'PENDING' ? 'Pendente' : 'Confirmado',
+                    pluggyCategory: tx.category || ''
+                });
             }
+
+            diagnostics.push({
+                accountId: acc.id,
+                institution: accBankName,
+                name: acc.marketingName || acc.name || acc.type,
+                type: acc.type,
+                endpoint: usedEndpoint,
+                httpStatus: lastStatus,
+                txCount: accValidCount,
+                newestDate: accNewest || null,
+                oldestDate: accOldest || null,
+                error: errorMsg
+            });
         }
 
         const normalizedAccounts = accounts.map(acc => ({
@@ -230,15 +326,26 @@ export default async function handler(req, res) {
             balanceDueDate: acc.creditData?.balanceDueDate ?? null
         }));
 
+        const itemErrorMsg = itemData.error
+            ? `${itemData.error.code || 'ERROR'}: ${itemData.error.message || ''}`.trim()
+            : null;
+
         return res.status(200).json({
             ok: true,
             itemId,
+            connectorName,
             institution: resolveInstitutionFromText(normalizedAccounts[0]?.institution || '', connectorName),
             status: itemData.status || 'UPDATED',
             executionStatus: itemData.executionStatus || '',
+            itemError: itemErrorMsg,
             updating: itemData.status === 'UPDATING',
             refreshStatus,
+            refreshMessage,
             lastUpdatedAt: itemData.lastUpdatedAt || new Date().toISOString(),
+            nextAutoSyncAt: itemData.nextAutoSyncAt || null,
+            newestTxDate: globalNewestDate || null,
+            dateRange: { from: fromIso, to: toIso },
+            diagnostics,
             accounts: normalizedAccounts,
             transactions: allTransactions
         });
