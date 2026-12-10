@@ -1845,8 +1845,8 @@ function onProviderChange() {
     const baseInput = document.getElementById('apiBaseUrl');
     if (!baseInput) return;
     const urls = {
-        custom_proxy: 'https://seu-projeto.vercel.app',
-        pluggy: 'https://api.pluggy.ai/v1',
+        custom_proxy: 'https://gestaoderenda-backend-pluggy.vercel.app',
+        pluggy: 'https://gestaoderenda-backend-pluggy.vercel.app',
         belvo: 'https://api.belvo.com/api',
         openfinance_br: 'https://data.directory.openbankingbrasil.org.br/participants',
         itau: 'https://secure.api.itau/pix_recebimentos/v2',
@@ -1878,7 +1878,8 @@ function loadApiGatewayConfigUI() {
     if (saved) {
         const prov = saved.provider === 'sandbox' ? 'custom_proxy' : (saved.provider || 'custom_proxy');
         if (document.getElementById('apiProviderSelect')) document.getElementById('apiProviderSelect').value = prov;
-        if (document.getElementById('apiBaseUrl')) document.getElementById('apiBaseUrl').value = saved.baseUrl || 'https://seu-projeto.vercel.app/api/pluggy-auth';
+        const savedUrl = (saved.baseUrl && !saved.baseUrl.includes('seu-projeto.vercel.app')) ? saved.baseUrl : 'https://gestaoderenda-backend-pluggy.vercel.app';
+        if (document.getElementById('apiBaseUrl')) document.getElementById('apiBaseUrl').value = savedUrl;
         if (document.getElementById('apiClientId')) document.getElementById('apiClientId').value = saved.clientId || '';
         if (document.getElementById('apiClientSecret')) document.getElementById('apiClientSecret').value = sessionApiSecret || '';
         if (document.getElementById('apiWebhookUrl')) document.getElementById('apiWebhookUrl').value = saved.webhookUrl || 'https://aureon.app/api/webhooks/open-finance';
@@ -1926,8 +1927,10 @@ function loadPluggySdk() {
 function getPluggyProxyBaseUrl() {
     const inputVal = document.getElementById('apiBaseUrl')?.value?.trim();
     const saved = JSON.parse(localStorage.getItem('aureon_api_gateway_' + currentProfileId) || 'null');
-    let raw = inputVal || saved?.baseUrl || '';
-    if (!raw || raw.includes('seu-projeto.vercel.app') || raw.includes('api.pluggy.ai')) return '';
+    let raw = inputVal || saved?.baseUrl || 'https://gestaoderenda-backend-pluggy.vercel.app';
+    if (!raw || raw.includes('seu-projeto.vercel.app') || raw.includes('api.pluggy.ai')) {
+        raw = 'https://gestaoderenda-backend-pluggy.vercel.app';
+    }
     raw = raw.replace(/\/api\/pluggy-(auth|connect|sync)\/?$/i, '').replace(/\/+$/, '');
     return /^https?:\/\//i.test(raw) ? raw : '';
 }
@@ -2104,7 +2107,8 @@ async function testApiHandshake() {
     }
 
     const proxyBase = getPluggyProxyBaseUrl();
-    const testUrl = (provider === 'custom_proxy' && proxyBase) ? `${proxyBase}/api/pluggy-connect` : baseUrl;
+    const isPluggyProxy = (provider === 'custom_proxy' || provider === 'pluggy') && proxyBase && !baseUrl.includes('api.pluggy.ai');
+    const testUrl = isPluggyProxy ? `${proxyBase}/api/pluggy-connect` : baseUrl;
 
     appendApiLog(`Testando conexão HTTP real em ${testUrl}...`, 'info');
     if (statusEl) statusEl.textContent = 'Conectando...';
@@ -2112,8 +2116,9 @@ async function testApiHandshake() {
     const timer = setTimeout(() => ctrl.abort(), 7000);
     try {
         const res = await fetch(testUrl, {
-            method: provider === 'custom_proxy' ? 'POST' : 'GET',
+            method: isPluggyProxy ? 'POST' : 'GET',
             headers: { 'Content-Type': 'application/json' },
+            body: isPluggyProxy ? '{}' : undefined,
             signal: ctrl.signal
         });
         clearTimeout(timer);
