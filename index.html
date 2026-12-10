@@ -21,7 +21,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=4">
+    <link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body class="app-locked" data-experience="simple">
 
@@ -56,6 +56,9 @@
                 <strong>Aureon</strong>
                 <span>Renda &amp; Patrimônio</span>
             </div>
+            <button type="button" class="sidebar-close-btn" onclick="event.stopPropagation(); toggleSidebar(false)" aria-label="Fechar menu" title="Fechar menu">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
         </div>
 
         <div class="mode-switcher-wrap">
@@ -66,6 +69,16 @@
                 <button type="button" class="mode-btn" id="btnModeAdvanced" onclick="setExperienceMode('advanced')" title="Todos os módulos: Investimentos, FIRE, DRE, Dívidas e Open Finance">
                     <i class="fa-solid fa-sliders"></i> Avançado
                 </button>
+            </div>
+        </div>
+
+        <div class="sidebar-profile-box">
+            <div class="sidebar-profile-label"><i class="fa-solid fa-layer-group" style="color:var(--accent);"></i> Perfil Ativo</div>
+            <div class="sidebar-profile-row">
+                <select class="sidebar-profile-select" id="sidebarProfileSelect" onchange="switchProfile(this.value)" aria-label="Selecionar perfil"></select>
+                <button type="button" class="sidebar-profile-btn" onclick="openProfileModal(currentProfileId)" title="Editar perfil atual"><i class="fa-solid fa-pen-to-square"></i></button>
+                <button type="button" class="sidebar-profile-btn danger" id="btnSidebarDeleteProfile" onclick="deleteCustomProfile(currentProfileId)" title="Remover perfil atual" style="display:none;"><i class="fa-solid fa-trash-can"></i></button>
+                <button type="button" class="sidebar-profile-btn" onclick="openProfileModal()" title="Criar novo perfil"><i class="fa-solid fa-plus"></i></button>
             </div>
         </div>
 
@@ -1844,7 +1857,8 @@
                 <option value="Outro">Outro</option>
             </select>
         </div>
-        <div style="display:flex; gap:12px; margin-top:8px;">
+        <div style="display:flex; gap:10px; margin-top:8px;">
+            <button type="button" class="btn btn-outline" id="btnDeleteProfileModal" style="display:none; color:var(--error); border-color:rgba(244,63,94,0.35);" onclick="deleteCustomProfile(document.getElementById('profileId').value)" title="Excluir perfil"><i class="fa-solid fa-trash-can"></i></button>
             <button class="btn btn-outline" style="flex:1; justify-content:center;" onclick="closeProfileModal()">Cancelar</button>
             <button class="btn btn-primary" style="flex:1; justify-content:center;" onclick="saveProfile()"><i class="fa-solid fa-check"></i> Salvar</button>
         </div>
@@ -2035,6 +2049,6 @@
 <!-- TOAST CONTAINER -->
 <div class="toast-container" id="toastContainer"></div>
 
-<script src="js/app.js?v=6"></script>
+<script src="js/app.js?v=7"></script>
 </body>
 </html>

@@ -1262,16 +1262,42 @@ function renderProfileUI() {
     const current = profiles.find(p => p.id === currentProfileId);
     const lbl = document.getElementById('currentProfileName');
     if (lbl) lbl.textContent = current ? current.nome : 'Perfil';
+
+    // Seletor rápido na barra lateral (visível no celular e desktop)
+    const sbSelect = document.getElementById('sidebarProfileSelect');
+    if (sbSelect) {
+        sbSelect.innerHTML = profiles.map(p =>
+            `<option value="${esc(p.id)}" ${p.id === currentProfileId ? 'selected' : ''}>${esc(p.nome)}${p.tipo ? ' (' + esc(p.tipo) + ')' : ''}</option>`
+        ).join('');
+    }
+    const sbDelBtn = document.getElementById('btnSidebarDeleteProfile');
+    if (sbDelBtn) {
+        const canDeleteCurrent = currentProfileId !== 'default' && profiles.length > 1;
+        sbDelBtn.style.display = canDeleteCurrent ? 'inline-flex' : 'none';
+    }
+
     const list = document.getElementById('profileList');
     if (!list) return;
     list.innerHTML = '';
     const colors = { Pessoal: 'var(--success)', PJ: 'var(--accent)', Investidor: 'var(--purple)', Outro: 'var(--warning)' };
     profiles.forEach(p => {
         const dotColor = colors[p.tipo] || 'var(--text-sec)';
+        const isActive = p.id === currentProfileId;
+        const canDelete = p.id !== 'default' && profiles.length > 1;
         const div = document.createElement('div');
-        div.className = 'profile-dropdown-item' + (p.id === currentProfileId ? ' active' : '');
-        div.innerHTML = `<span class="profile-dot" style="background:${dotColor};"></span><span class="profile-item-name">${esc(p.nome)}</span><span class="profile-item-type">${esc(p.tipo || '')}</span>`;
-        if (p.id !== currentProfileId) {
+        div.className = 'profile-dropdown-item' + (isActive ? ' active' : '');
+        div.innerHTML = `
+            <span class="profile-dot" style="background:${dotColor};"></span>
+            <div class="profile-item-info">
+                <span class="profile-item-name">${esc(p.nome)}</span>
+                <span class="profile-item-type">${esc(p.tipo || 'Pessoal')}${p.id === 'default' ? ' · Principal' : ''}</span>
+            </div>
+            <div class="profile-item-actions">
+                <button type="button" class="action-btn" onclick="event.stopPropagation(); openProfileModal('${esc(p.id)}')" title="Editar perfil"><i class="fa-solid fa-pen-to-square"></i></button>
+                ${canDelete ? `<button type="button" class="action-btn danger" onclick="event.stopPropagation(); deleteCustomProfile('${esc(p.id)}')" title="Remover perfil"><i class="fa-solid fa-trash-can"></i></button>` : ''}
+            </div>
+        `;
+        if (!isActive) {
             div.onclick = () => switchProfile(p.id);
         }
         list.appendChild(div);
@@ -1292,13 +1318,16 @@ document.addEventListener('click', function (e) {
 });
 
 function switchProfile(profileId) {
+    if (!profileId || profileId === currentProfileId) return;
     currentProfileId = profileId;
     localStorage.setItem('aureonProfileId', profileId);
     const dd = document.getElementById('profileDropdown');
     if (dd) dd.style.display = 'none';
+    toggleSidebar(false);
     renderProfileUI();
     invalidateAndRefreshCurrent();
-    showToast('Perfil alternado com sucesso.', 'info');
+    const pName = profiles.find(p => p.id === profileId)?.nome || 'Perfil';
+    showToast(`Perfil alterado para "${pName}".`, 'info');
 }
 
 /* ---------- HYBRID DATA LAYER (Firestore isolado por UID / Demo Local) ---------- */
@@ -3550,16 +3579,25 @@ async function renderConfig() {
     if (list) {
         list.innerHTML = '';
         profiles.forEach(p => {
+            const isActive = p.id === currentProfileId;
+            const canDelete = p.id !== 'default' && profiles.length > 1;
             const div = document.createElement('div');
             div.className = 'toggle-row';
             div.innerHTML = `
-                <div class="toggle-row-text"><strong>${esc(p.nome)}</strong><span>${esc(p.tipo || '')}</span></div>
-                <div style="display:flex; gap:8px; align-items:center;">
-                    ${p.id !== 'default' ? `<button class="action-btn danger" onclick="event.stopPropagation(); deleteCustomProfile('${esc(p.id)}')" title="Excluir"><i class="fa-solid fa-trash-can"></i></button>` : ''}
-                    <span class="status-badge ${p.id === currentProfileId ? 'status-success' : 'status-warning'}">${p.id === currentProfileId ? 'Ativo' : 'Trocar'}</span>
+                <div class="toggle-row-text">
+                    <strong>${esc(p.nome)}${p.id === 'default' ? ' <span class="tag" style="font-size:10px; padding:1px 6px; margin-left:4px;">Principal</span>' : ''}</strong>
+                    <span>${esc(p.tipo || 'Pessoal')}</span>
+                </div>
+                <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+                    <button type="button" class="action-btn" onclick="event.stopPropagation(); openProfileModal('${esc(p.id)}')" title="Editar nome/tipo"><i class="fa-solid fa-pen-to-square"></i></button>
+                    ${canDelete ? `<button type="button" class="action-btn danger" onclick="event.stopPropagation(); deleteCustomProfile('${esc(p.id)}')" title="Remover perfil"><i class="fa-solid fa-trash-can"></i></button>` : ''}
+                    ${isActive
+                        ? '<span class="status-badge status-success">Ativo</span>'
+                        : `<button type="button" class="btn btn-outline btn-sm" style="padding:4px 10px; font-size:11.5px;" onclick="event.stopPropagation(); switchProfile('${esc(p.id)}')">Usar</button>`
+                    }
                 </div>
             `;
-            if (p.id !== currentProfileId) {
+            if (!isActive) {
                 div.style.cursor = 'pointer';
                 div.onclick = () => switchProfile(p.id);
             }
@@ -4351,43 +4389,76 @@ function deleteDebt(id) {
 }
 
 function openProfileModal(editId) {
-    document.getElementById('profileModal').classList.add('open');
-    document.getElementById('profileId').value = editId || '';
-    document.getElementById('profileNome').value = '';
-    document.getElementById('profileTipo').value = 'Pessoal';
-    document.getElementById('profileModalTitle').textContent = editId ? 'Editar Perfil' : 'Novo Perfil';
+    const dd = document.getElementById('profileDropdown');
+    if (dd) dd.style.display = 'none';
+    toggleSidebar(false);
+
+    const modal = document.getElementById('profileModal');
+    if (!modal) return;
+    modal.classList.add('open');
+
+    const existing = editId ? profiles.find(p => p.id === editId) : null;
+    document.getElementById('profileId').value = existing ? existing.id : '';
+    document.getElementById('profileNome').value = existing ? (existing.nome || '') : '';
+    document.getElementById('profileTipo').value = existing ? (existing.tipo || 'Pessoal') : 'Pessoal';
+    document.getElementById('profileModalTitle').textContent = existing ? 'Editar Perfil' : 'Novo Perfil';
+
+    const delBtn = document.getElementById('btnDeleteProfileModal');
+    if (delBtn) {
+        delBtn.style.display = (existing && existing.id !== 'default' && profiles.length > 1) ? 'inline-flex' : 'none';
+    }
+    setTimeout(() => document.getElementById('profileNome')?.focus(), 80);
 }
 function closeProfileModal() { document.getElementById('profileModal').classList.remove('open'); }
 async function saveProfile() {
-    const id = document.getElementById('profileId').value;
-    const nome = document.getElementById('profileNome').value.trim();
-    const tipo = document.getElementById('profileTipo').value;
+    const id = document.getElementById('profileId').value.trim();
+    const nome = document.getElementById('profileNome').value.trim().slice(0, 78);
+    const tipo = document.getElementById('profileTipo').value || 'Pessoal';
     if (!nome) { showToast('Informe o nome do perfil.', 'warning'); return; }
 
-    if (shouldUseLocalOnly()) {
-        const list = JSON.parse(localStorage.getItem('aureon_local_profiles') || localStorage.getItem('nexus_local_profiles') || '[]');
-        const newId = id || ('prof_' + Date.now());
-        if (id) {
-            const idx = list.findIndex(x => x.id === id);
-            if (idx >= 0) list[idx] = { ...list[idx], nome, tipo };
+    try {
+        if (shouldUseLocalOnly()) {
+            const list = JSON.parse(localStorage.getItem('aureon_local_profiles') || localStorage.getItem('nexus_local_profiles') || '[]');
+            const newId = id || ('prof_' + Date.now());
+            if (id) {
+                const idx = list.findIndex(x => x.id === id);
+                if (idx >= 0) list[idx] = { ...list[idx], nome, tipo };
+                else list.push({ id, nome, tipo });
+            } else {
+                list.push({ id: newId, nome, tipo });
+            }
+            localStorage.setItem('aureon_local_profiles', JSON.stringify(list));
         } else {
-            list.push({ id: newId, nome, tipo });
+            const ref = db.collection('users').doc(currentUser.uid).collection('profiles');
+            if (id) await ref.doc(id).set({ nome, tipo }, { merge: true });
+            else await ref.add({ nome, tipo, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
         }
-        localStorage.setItem('aureon_local_profiles', JSON.stringify(list));
-    } else {
-        const ref = db.collection('users').doc(currentUser.uid).collection('profiles');
-        if (id) await ref.doc(id).update({ nome, tipo });
-        else await ref.add({ nome, tipo, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+        closeProfileModal();
+        await loadProfiles();
+        invalidateAndRefreshCurrent();
+        showToast(id ? `Perfil "${nome}" atualizado!` : `Perfil "${nome}" criado!`, 'success');
+    } catch (err) {
+        showToast(translateFirebaseError(err), 'error');
     }
-    closeProfileModal();
-    await loadProfiles();
-    renderConfig();
-    showToast(`Perfil "${nome}" salvo!`, 'success');
 }
 
 function deleteCustomProfile(id) {
-    const pName = profiles.find(p => p.id === id)?.nome || '';
-    showConfirm(`Excluir permanentemente o perfil "${pName}" e seus dados?`, async () => {
+    if (!id) return;
+    if (id === 'default') {
+        showToast('O perfil principal da conta não pode ser excluído (você pode renomeá-lo clicando em Editar).', 'warning');
+        return;
+    }
+    if (profiles.length <= 1) {
+        showToast('Você precisa manter pelo menos 1 perfil na conta.', 'warning');
+        return;
+    }
+    const dd = document.getElementById('profileDropdown');
+    if (dd) dd.style.display = 'none';
+    closeProfileModal();
+    toggleSidebar(false);
+
+    const pName = profiles.find(p => p.id === id)?.nome || 'este perfil';
+    showConfirm(`Excluir permanentemente o perfil "${pName}" e todos os lançamentos/bancos salvos nele?`, async () => {
         if (shouldUseLocalOnly()) {
             const list = JSON.parse(localStorage.getItem('aureon_local_profiles') || localStorage.getItem('nexus_local_profiles') || '[]').filter(x => x.id !== id);
             localStorage.setItem('aureon_local_profiles', JSON.stringify(list));
@@ -4399,9 +4470,12 @@ function deleteCustomProfile(id) {
                 for (const col of subCols) {
                     const snap = await profileRef.collection(col).get();
                     if (!snap.empty) {
-                        const batch = db.batch();
-                        snap.docs.forEach(doc => batch.delete(doc.ref));
-                        await batch.commit();
+                        // Deleta em lotes de até 400 documentos (limite Firestore = 500)
+                        for (let i = 0; i < snap.docs.length; i += 400) {
+                            const batch = db.batch();
+                            snap.docs.slice(i, i + 400).forEach(doc => batch.delete(doc.ref));
+                            await batch.commit();
+                        }
                     }
                 }
                 await profileRef.delete();
@@ -4410,9 +4484,14 @@ function deleteCustomProfile(id) {
                 return;
             }
         }
+        if (currentProfileId === id) {
+            const fallback = profiles.find(p => p.id === 'default') || profiles.find(p => p.id !== id);
+            currentProfileId = fallback ? fallback.id : 'default';
+            localStorage.setItem('aureonProfileId', currentProfileId);
+        }
         await loadProfiles();
         invalidateAndRefreshCurrent();
-        showToast('Perfil e seus dados removidos.', 'info');
+        showToast(`Perfil "${pName}" e seus dados foram removidos.`, 'success');
     });
 }
 
