@@ -518,18 +518,18 @@ export default async function handler(req, res) {
                     };
 
                     const openTxs = cardTxs.filter(t => !t.isBillPayment && isInOpenCycle(t));
-                    const openPaidTxs = cardTxs.filter(t => t.isBillPayment && t.tipo === 'receita' && isInOpenCycle(t) && (!closeCutoff || t.data > closeCutoff));
+                    // Pagamentos de fatura feitos após o fechamento quitam a fatura FECHADA anterior (não abatem compras do ciclo aberto!)
+                    const billPaymentTxs = cardTxs.filter(t => t.isBillPayment && (!closeCutoff || t.data >= closeCutoff));
+                    const paidClosedSum = billPaymentTxs.reduce((s, t) => s + t.valor, 0);
+                    openCyclePaid = parseFloat(Math.max(0, paidClosedSum).toFixed(2));
 
                     if (openTxs.length > 0) {
                         const chargesSum = openTxs.reduce((s, t) => s + (t.tipo === 'despesa' ? t.valor : -t.valor), 0);
-                        const paidSum = openPaidTxs.reduce((s, t) => s + t.valor, 0);
                         openCycleCharges = parseFloat(Math.max(0, chargesSum).toFixed(2));
-                        openCyclePaid = parseFloat(Math.max(0, paidSum).toFixed(2));
-                        const openCycleNet = parseFloat(Math.max(0, chargesSum - paidSum).toFixed(2));
 
-                        if (openCycleNet >= 0 && Math.abs(openCycleNet - Math.abs(resolvedBalance)) > 0.05) {
-                            if (Math.abs(resolvedBalance) > openCycleNet * 1.05 || resolvedBalance === 0) {
-                                resolvedBalance = openCycleNet;
+                        if (openCycleCharges > 0 && Math.abs(openCycleCharges - Math.abs(resolvedBalance)) > 0.05) {
+                            if (Math.abs(resolvedBalance) > openCycleCharges * 1.05 || resolvedBalance === 0) {
+                                resolvedBalance = openCycleCharges;
                                 billSource = 'open_cycle_calc';
                             }
                         }

@@ -5700,6 +5700,7 @@ async function renderCardBillModal(bankId) {
             <div class="card" style="padding:12px;">
                 <small style="color:var(--text-sec); font-size:11px;">Última Fatura Fechada ${bank.lastClosedBillDue ? `(${formatDate(bank.lastClosedBillDue)})` : ''}</small>
                 <div class="sensitive-val" style="font-size:20px; font-weight:700; color:var(--text-pri); margin-top:4px;">${closedVal > 0 ? formatMoney(closedVal) : '—'}</div>
+                ${bank.openCyclePaid > 0 ? `<div style="font-size:10.5px; color:var(--success); margin-top:3px;"><i class="fa-solid fa-circle-check"></i> Pagamento detectado: ${formatMoney(bank.openCyclePaid)}</div>` : ''}
             </div>
         `;
     }
