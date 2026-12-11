@@ -40,47 +40,56 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true, mode: 'local_fallback' });
     }
 
-    const question = String(req.body?.question || '').trim().slice(0, 500);
+    const question = String(req.body?.question || '').trim().slice(0, 600);
     const context = req.body?.context || {};
+    const history = Array.isArray(req.body?.history) ? req.body.history.slice(-6) : [];
     if (!question) {
         return res.status(400).json({ error: 'Informe uma pergunta.' });
     }
 
-    try {
-        const prompt = [
-            'Você é o Aureon Copilot, um assistente financeiro pessoal brasileiro (estilo Pierre Finance), direto, amigável e prático.',
-            'Responda em português do Brasil (pt-BR), de forma concisa (máx. 6 linhas ou bullets curtos), usando APENAS os números reais fornecidos no resumo abaixo.',
-            'Formate valores em R$ (ex.: R$ 1.250,00). Nunca invente números.',
-            '',
-            `RESUMO FINANCEIRO DO USUÁRIO (${context.period || 'Mês atual'}):`,
-            JSON.stringify(context).slice(0, 6000),
-            '',
-            `PERGUNTA DO USUÁRIO: ${question}`
-        ].join('\n');
+    const systemText = [
+        'Você é o Aureon Copilot, um assistente financeiro pessoal brasileiro (estilo Pierre Finance), direto, inteligente, empático e extremamente preciso com números.',
+        'Responda em português do Brasil (pt-BR), de forma clara e objetiva (use bullets curtos quando listar itens), usando APENAS os dados reais do usuário abaixo.',
+        'Se o usuário informar valores futuros que vai receber (ex.: 740 + 600 de 13º e salário) ou gastar, faça a soma exata e simule o novo saldo do mês e o novo limite diário com precisão.',
+        'Formate valores em R$ (ex.: R$ 1.340,00). Nunca invente lançamentos nem use itálico com asterisco simples (*).',
+        '',
+        `DADOS REAIS DO USUÁRIO (${context.period || 'Mês atual'}):`,
+        JSON.stringify(context).slice(0, 9000)
+    ].join('\n');
 
-        const geminiRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-            {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                    generationConfig: { temperature: 0.35, maxOutputTokens: 450 }
-                })
+    const contents = [
+        ...history.map(h => ({
+            role: h.role === 'user' ? 'user' : 'model',
+            parts: [{ text: String(h.text || '').slice(0, 800) }]
+        })),
+        { role: 'user', parts: [{ text: question }] }
+    ];
+
+    const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    for (const model of models) {
+        try {
+            const geminiRes = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        systemInstruction: { parts: [{ text: systemText }] },
+                        contents,
+                        generationConfig: { temperature: 0.3, maxOutputTokens: 550 }
+                    })
+                }
+            );
+            if (!geminiRes.ok) continue;
+            const data = await geminiRes.json();
+            const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+            if (reply) {
+                return res.status(200).json({ ok: true, mode: 'gemini', model, reply });
             }
-        );
-
-        if (!geminiRes.ok) {
-            return res.status(200).json({ ok: true, mode: 'local_fallback', reason: `http_${geminiRes.status}` });
+        } catch (err) {
+            // tenta próximo modelo
         }
-        const data = await geminiRes.json();
-        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (!reply) {
-            return res.status(200).json({ ok: true, mode: 'local_fallback' });
-        }
-
-        return res.status(200).json({ ok: true, mode: 'gemini', reply });
-    } catch (err) {
-        return res.status(200).json({ ok: true, mode: 'local_fallback', reason: err.message });
     }
+
+    return res.status(200).json({ ok: true, mode: 'local_fallback' });
 }

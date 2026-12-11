@@ -4526,6 +4526,8 @@ function closeTransactionModal() {
     document.getElementById('transactionModal').classList.remove('open');
 }
 
+const INCOME_ONLY_CATEGORIES = ['Salário', 'Pró-labore / PJ', 'Freelance / Consultoria', 'Dividendos / JCP', 'Aluguéis / FIIs', 'Rendimentos Renda Fixa'];
+
 function setTransactionType(type) {
     const labels = document.querySelectorAll('#typeToggle label');
     labels.forEach(l => l.classList.remove('checked'));
@@ -4536,6 +4538,13 @@ function setTransactionType(type) {
     }
     const clsWrap = document.getElementById('tClassificacaoWrap');
     if (clsWrap) clsWrap.style.display = type === 'receita' ? 'block' : 'none';
+    const catEl = document.getElementById('tCategoria');
+    const descVal = document.getElementById('tDescricao')?.value || '';
+    if (catEl && type === 'despesa' && INCOME_ONLY_CATEGORIES.includes(catEl.value)) {
+        catEl.value = autoCategorize(descVal, 'despesa').cat;
+    } else if (catEl && type === 'receita' && !INCOME_ONLY_CATEGORIES.includes(catEl.value) && catEl.value !== 'Transferência Interna' && catEl.value !== 'Outros') {
+        catEl.value = autoCategorize(descVal, 'receita').cat;
+    }
     renderTxPresetChips(type);
     updateTxRecurringHint(!!document.getElementById('transactionParentRecurringId')?.value);
 }
@@ -4676,13 +4685,22 @@ function renderSafeToSpendAndInsights(allTransactions, banks, monthTxs, monthCon
     const prevExpenseTotal = prevConfirmed.filter(t => t.tipo === 'despesa').reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
 
     const curCatMap = {};
+    const curIncomeCatMap = {};
     const prevCatMap = {};
+    const isBillPayDesc = d => /pagamento de fatura|pagamento fatura|pgto fatura|pagto fatura/.test(normalizeStr(d));
+
     monthConfirmed.filter(t => t.tipo === 'despesa').forEach(t => {
-        const c = t.categoria || 'Outros';
+        const rawCat = t.categoria || 'Outros';
+        const c = INCOME_ONLY_CATEGORIES.includes(rawCat) ? autoCategorize(t.descricao, 'despesa').cat : rawCat;
         curCatMap[c] = (curCatMap[c] || 0) + (parseFloat(t.valor) || 0);
     });
-    prevConfirmed.filter(t => t.tipo === 'despesa').forEach(t => {
+    monthConfirmed.filter(t => t.tipo === 'receita').forEach(t => {
         const c = t.categoria || 'Outros';
+        curIncomeCatMap[c] = (curIncomeCatMap[c] || 0) + (parseFloat(t.valor) || 0);
+    });
+    prevConfirmed.filter(t => t.tipo === 'despesa').forEach(t => {
+        const rawCat = t.categoria || 'Outros';
+        const c = INCOME_ONLY_CATEGORIES.includes(rawCat) ? autoCategorize(t.descricao, 'despesa').cat : rawCat;
         prevCatMap[c] = (prevCatMap[c] || 0) + (parseFloat(t.valor) || 0);
     });
 
@@ -4715,16 +4733,19 @@ function renderSafeToSpendAndInsights(allTransactions, banks, monthTxs, monthCon
         });
     }
 
-    // Top 3 maiores gastos do mês
-    const top3 = [...monthConfirmed.filter(t => t.tipo === 'despesa')]
-        .sort((a, b) => (parseFloat(b.valor) || 0) - (parseFloat(a.valor) || 0))
-        .slice(0, 3);
+    // Top maiores gastos reais do mês (exclui pagamento de fatura para não esconder compras reais)
+    const realExpensesSorted = [...monthConfirmed.filter(t => t.tipo === 'despesa' && !isBillPayDesc(t.descricao))]
+        .sort((a, b) => (parseFloat(b.valor) || 0) - (parseFloat(a.valor) || 0));
+    const fallbackSorted = realExpensesSorted.length
+        ? realExpensesSorted
+        : [...monthConfirmed.filter(t => t.tipo === 'despesa')].sort((a, b) => (parseFloat(b.valor) || 0) - (parseFloat(a.valor) || 0));
+    const top3 = fallbackSorted.slice(0, 3);
     if (top3.length) {
         const summaryTop = top3.map(t => `${esc(t.descricao.slice(0, 22))} (${formatMoney(t.valor)})`).join(' · ');
         insights.push({
             icon: 'fa-ranking-star',
             color: 'var(--accent)',
-            html: `<strong>Maiores saídas:</strong> ${summaryTop}`
+            html: `<strong>Maiores gastos:</strong> ${summaryTop}`
         });
     } else {
         insights.push({
@@ -4757,9 +4778,18 @@ function renderSafeToSpendAndInsights(allTransactions, banks, monthTxs, monthCon
         projectedMonthExpense,
         projectedBalance,
         byCategory: curCatMap,
+        byIncomeCategory: curIncomeCatMap,
         prevByCategory: prevCatMap,
-        topExpenses: top3.map(t => ({ descricao: t.descricao, valor: t.valor, data: t.data, conta: t.conta, categoria: t.categoria })),
+        topExpenses: fallbackSorted.slice(0, 8).map(t => ({
+            descricao: t.descricao,
+            valor: parseFloat(t.valor) || 0,
+            data: t.data,
+            hora: t.hora || '',
+            conta: t.conta || 'Manual',
+            categoria: INCOME_ONLY_CATEGORIES.includes(t.categoria) ? autoCategorize(t.descricao, 'despesa').cat : (t.categoria || 'Outros')
+        })),
         monthTxs: monthConfirmed,
+        monthAllTxs: monthTxs,
         allTxs: allTransactions,
         banks
     };
@@ -4890,6 +4920,7 @@ function renderRecurringRadar(allTransactions) {
 /* ---------- AUREON COPILOT (ASSISTENTE FINANCEIRO GRATUITO ESTILO PIERRE) ---------- */
 let aiChatInitialized = false;
 let aiServerAvailable = null; // null = ainda não testado, true = Gemini configurado, false = modo 100% local gratuito
+let aiChatHistory = [];
 
 function toggleAiCopilot(forceOpen) {
     const drawer = document.getElementById('aiChatDrawer');
@@ -4900,7 +4931,7 @@ function toggleAiCopilot(forceOpen) {
         if (!aiChatInitialized) {
             aiChatInitialized = true;
             appendAiMessage(
-                'Olá! Sou o **Aureon Copilot** — seu assistente financeiro 100% gratuito e privado.\n\nToque em uma pergunta abaixo ou digite algo como "posso gastar R$ 250 hoje?" ou "quanto gastei com alimentação?".',
+                'Olá! Sou o **Aureon Copilot** — seu assistente financeiro 100% gratuito e privado.\n\nVocê pode me perguntar ou simular cenários reais, por exemplo:\n• "Irei receber 740 + 600 de 13º e salário"\n• "Posso gastar R$ 250 hoje?"\n• "Qual foi meu maior gasto?"\n• "Quanto gastei com alimentação ou PIX?"',
                 'bot'
             );
         }
@@ -4908,14 +4939,26 @@ function toggleAiCopilot(forceOpen) {
     }
 }
 
-function appendAiMessage(text, role = 'bot') {
+function appendAiMessage(text, role = 'bot', actions = []) {
     const wrap = document.getElementById('aiChatMessages');
     if (!wrap) return null;
     const div = document.createElement('div');
     div.className = `ai-msg ${role}`;
-    // Só converte **negrito** explícito (evita que asteriscos * literais em nomes como "PPRO*MICROSOFT" ou "AIRBNB *HMJZD" quebrem a formatação!)
-    const safeHtml = esc(text).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    const safeHtml = esc(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
     div.innerHTML = safeHtml;
+    if (Array.isArray(actions) && actions.length) {
+        const actWrap = document.createElement('div');
+        actWrap.className = 'ai-msg-actions';
+        actions.forEach(act => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'ai-action-pill';
+            btn.innerHTML = act.icon ? `<i class="fa-solid ${act.icon}"></i> ${esc(act.label)}` : esc(act.label);
+            btn.onclick = act.onClick;
+            actWrap.appendChild(btn);
+        });
+        div.appendChild(actWrap);
+    }
     wrap.appendChild(div);
     wrap.scrollTop = wrap.scrollHeight;
     return div;
@@ -4927,8 +4970,22 @@ function askAiSuggestion(question) {
     handleAiChatSubmit();
 }
 
-async function ensureFinancialSnapshot() {
-    if (latestFinancialSnapshot) return latestFinancialSnapshot;
+function openPrefilledTxFromCopilot(tipo, valor, descricao, categoria, status = 'Pendente') {
+    toggleAiCopilot(false);
+    openTransactionModal(tipo, '', {
+        tipo,
+        valor: Number(valor.toFixed(2)),
+        descricao,
+        categoria,
+        data: getTodayIsoDate(),
+        status,
+        recorrencia: 'Única',
+        metodo: 'PIX',
+        classificacao: tipo === 'receita' ? 'Ativa' : ''
+    });
+}
+
+async function refreshCopilotSnapshot() {
     const [transactions, banks] = await Promise.all([loadTransactions(), loadBanks()]);
     const isCard = b => b.tipoConta === 'Cartão de Crédito' || b.pluggyAccountType === 'CREDIT';
     const bankTotal = banks.filter(b => !isCard(b)).reduce((s, b) => s + (parseFloat(b.saldo) || 0), 0);
@@ -4941,36 +4998,183 @@ async function ensureFinancialSnapshot() {
     return latestFinancialSnapshot;
 }
 
+function extractMoneyAmounts(text) {
+    // Remove datas (06/12, 20/12/2026), ordinais (13º, 2ª), "dia 15", "em 6x / 6 vezes" e percentuais (20%)
+    const cleaned = String(text || '')
+        .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, ' ')
+        .replace(/\b\d+\s*[º°ª]\b/g, ' ')
+        .replace(/\b(?:dia|dias)\s+\d{1,2}\b/gi, ' ')
+        .replace(/\b\d{1,2}\s*(?:x|vezes|parcelas?)\b/gi, ' ')
+        .replace(/\b\d+(?:[.,]\d+)?\s*%/g, ' ')
+        .replace(/\b13\s*(?:salario|terceiro)\b/gi, ' decimo terceiro ');
+
+    const matches = cleaned.match(/\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?/g) || [];
+    const nums = matches
+        .map(m => parseFlexibleAmount(m))
+        .filter(n => !isNaN(n) && n > 0 && n < 100000000);
+    return nums;
+}
+
 function answerWithLocalFinancialBrain(question, snap) {
     const q = normalizeStr(question);
     const radar = snap.radar || detectSubscriptionsAndInstallments(snap.allTxs || []);
+    const amounts = extractMoneyAmounts(question);
+    const amountsSum = amounts.reduce((a, b) => a + b, 0);
 
-    // 1. Simulação de compra: "posso gastar R$ 200 hoje?" / "se eu comprar 350"
-    const moneyMatch = question.match(/(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})|\d+(?:[.,]\d{1,2})?)/i);
-    if (moneyMatch && /posso gastar|posso comprar|se eu gastar|se eu comprar|cabe no orcamento|da pra comprar|sobra se/.test(q)) {
-        const val = parseFlexibleAmount(moneyMatch[1]);
-        if (!isNaN(val) && val > 0) {
-            const afterRem = snap.remainingBudget - val;
-            const afterDaily = afterRem / Math.max(1, snap.remainingDays);
-            if (afterRem >= 0) {
-                return `✅ **Sim, cabe no seu mês!**\n\nSe você gastar **${formatMoney(val)}** hoje:\n• Ainda restam **${formatMoney(afterRem)}** disponíveis até o fim de ${snap.period}\n• Seu novo limite diário fica em **${formatMoney(afterDaily)}/dia** pelos próximos ${snap.remainingDays} dia(s) (já preservando sua meta de guardar ${snap.savingsTargetPct}%).`;
-            }
-            return `⚠️ **Atenção:** gastar **${formatMoney(val)}** hoje estoura o seu orçamento planejado em **${formatMoney(Math.abs(afterRem))}**.\n\n• Seu disponível atual (com meta de ${snap.savingsTargetPct}% de economia) é **${formatMoney(Math.max(0, snap.remainingBudget))}**.\n• Se reduzir a meta de economia para 0% este mês, seu saldo livre sem meta seria **${formatMoney((snap.totalIncome + snap.pendingIncome) - snap.totalExpense - snap.pendingExpense - val)}**.`;
+    // 1. SIMULAÇÃO DE RENDA FUTURA ("irei receber 740 + 600 de 13º e segunda parte do salário", "vou receber...", "vai entrar...")
+    const isFutureIncomeIntent = amountsSum > 0 && /irei receber|vou receber|vai entrar|vou ganhar|receberei|devo receber|a receber|vai cair|decimo terceiro|13o|segunda parte|bonus|freela de|entrada de/.test(q);
+    if (isFutureIncomeIntent) {
+        const expectedBefore = snap.totalIncome + snap.pendingIncome;
+        const newTotalIncome = expectedBefore + amountsSum;
+        const newSavingsReserve = newTotalIncome * (snap.savingsTargetPct / 100);
+        const newRemaining = newTotalIncome - snap.totalExpense - snap.pendingExpense - newSavingsReserve;
+        const newDaily = newRemaining / Math.max(1, snap.remainingDays);
+        const newFreeNoTarget = newTotalIncome - snap.totalExpense - snap.pendingExpense;
+        const breakdownStr = amounts.length > 1
+            ? `${amounts.map(v => formatMoney(v)).join(' + ')} = ${formatMoney(amountsSum)}`
+            : formatMoney(amountsSum);
+
+        const lines = [
+            `💰 **Simulação com sua nova entrada (${breakdownStr}):**`,
+            `• Renda prevista em ${snap.period}: ${formatMoney(expectedBefore)} → **${formatMoney(newTotalIncome)}**`,
+            `• Despesas já pagas + pendentes: **${formatMoney(snap.totalExpense + snap.pendingExpense)}**`,
+            `• Saldo livre no mês (sem meta): **${newFreeNoTarget >= 0 ? '+ ' : '- '}${formatMoney(Math.abs(newFreeNoTarget))}**`,
+            newRemaining >= 0
+                ? `• Novo limite diário seguro (guardando ${snap.savingsTargetPct}%): **${formatMoney(newDaily)}/dia** pelos próximos ${snap.remainingDays} dia(s)!`
+                : `• Mesmo com essa entrada, considerando a meta de guardar ${snap.savingsTargetPct}%, faltariam **${formatMoney(Math.abs(newRemaining))}** (reduzindo a meta para 0%, sobra **${formatMoney(Math.max(0, newFreeNoTarget))}**).`
+        ];
+
+        const suggestedLabel = /decimo|13/.test(q) ? '13º / Salário' : 'Entrada Prevista';
+        const actions = [];
+        if (amounts.length === 2) {
+            actions.push({
+                icon: 'fa-plus',
+                label: `Lançar ${formatMoney(amounts[0])} (Pendente)`,
+                onClick: () => openPrefilledTxFromCopilot('receita', amounts[0], /decimo|13/.test(q) ? '2ª Parcela Salário' : suggestedLabel, 'Salário', 'Pendente')
+            });
+            actions.push({
+                icon: 'fa-plus',
+                label: `Lançar ${formatMoney(amounts[1])} (Pendente)`,
+                onClick: () => openPrefilledTxFromCopilot('receita', amounts[1], /decimo|13/.test(q) ? 'Décimo Terceiro (13º)' : suggestedLabel, 'Salário', 'Pendente')
+            });
+        } else {
+            actions.push({
+                icon: 'fa-plus',
+                label: `Lançar ${formatMoney(amountsSum)} como Pendente`,
+                onClick: () => openPrefilledTxFromCopilot('receita', amountsSum, suggestedLabel, 'Salário', 'Pendente')
+            });
         }
+        return { text: lines.join('\n'), actions };
     }
 
-    // 2. Orçamento diário / quanto posso gastar / quanto sobra
-    if (/por dia|diario|posso gastar|quanto sobra|fechar o mes|projecao/.test(q)) {
+    // 2. SIMULAÇÃO DE PARCELAMENTO ("parcelar 1200 em 6x", "dividir 900 em 3 vezes")
+    const instCountMatch = question.match(/(\d{1,2})\s*(?:x|vezes|parcelas?)\b/i);
+    if (amountsSum > 0 && instCountMatch && /parcel|divid|comprar|gastar|pagar/.test(q)) {
+        const nParc = Math.max(2, parseInt(instCountMatch[1], 10));
+        const perMonth = amountsSum / nParc;
+        const afterRem = snap.remainingBudget - perMonth;
+        const afterDaily = afterRem / Math.max(1, snap.remainingDays);
+        const nextCommitted = radar.nextMonthCommitted + perMonth;
+        return {
+            text: [
+                `💳 **Simulação de Parcelamento (${formatMoney(amountsSum)} em ${nParc}x):**`,
+                `• Parcela mensal: **${formatMoney(perMonth)}/mês** por ${nParc} meses`,
+                afterRem >= 0
+                    ? `• Neste mês ainda sobram **${formatMoney(afterRem)}** (**${formatMoney(afterDaily)}/dia**)`
+                    : `• Atenção: esta parcela faz o mês passar do planejado em **${formatMoney(Math.abs(afterRem))}**`,
+                `• Comprometimento dos próximos meses (assinaturas + parcelas): **${formatMoney(nextCommitted)}/mês**.`
+            ].join('\n'),
+            actions: []
+        };
+    }
+
+    // 3. SIMULAÇÃO DE GASTO / CONTA A PAGAR ("posso gastar 200", "vou pagar 350 + 120", "tenho uma conta de 400")
+    if (amountsSum > 0 && /posso gastar|posso comprar|se eu gastar|se eu comprar|vou gastar|vou pagar|irei pagar|tenho que pagar|conta de|cabe no orcamento|da pra comprar|sobra se/.test(q)) {
+        const afterRem = snap.remainingBudget - amountsSum;
+        const afterDaily = afterRem / Math.max(1, snap.remainingDays);
+        const freeNoTarget = (snap.totalIncome + snap.pendingIncome) - snap.totalExpense - snap.pendingExpense - amountsSum;
+        const breakdownStr = amounts.length > 1
+            ? `${amounts.map(v => formatMoney(v)).join(' + ')} = ${formatMoney(amountsSum)}`
+            : formatMoney(amountsSum);
+        const actions = [{
+            icon: 'fa-minus',
+            label: `Lançar gasto de ${formatMoney(amountsSum)}`,
+            onClick: () => openPrefilledTxFromCopilot('despesa', amountsSum, 'Gasto Planejado', 'Outros', 'Pendente')
+        }];
+        if (afterRem >= 0) {
+            return {
+                text: `✅ **Sim, cabe no seu mês!**\n\nConsiderando o gasto de ${breakdownStr}:\n• Ainda restam **${formatMoney(afterRem)}** disponíveis até o fim de ${snap.period}\n• Novo limite diário: **${formatMoney(afterDaily)}/dia** pelos próximos ${snap.remainingDays} dia(s) (preservando sua meta de guardar ${snap.savingsTargetPct}%).`,
+                actions
+            };
+        }
+        return {
+            text: `⚠️ **Atenção:** gastar ${breakdownStr} estoura seu limite planejado em **${formatMoney(Math.abs(afterRem))}**.\n\n• Disponível atual (guardando ${snap.savingsTargetPct}%): **${formatMoney(Math.max(0, snap.remainingBudget))}**\n• Saldo livre sem meta de economia (0%): **${freeNoTarget >= 0 ? '+ ' : '- '}${formatMoney(Math.abs(freeNoTarget))}**.`,
+            actions
+        };
+    }
+
+    // 4. MAIOR GASTO / ONDE GASTEI MAIS / TOP GASTOS (verificado ANTES de busca genérica!)
+    if (/maior gasto|maiores gastos|maiores saidas|onde gastei mais|top gastos|gastei mais/.test(q)) {
+        const topList = snap.topExpenses || [];
+        const sortedCats = Object.entries(snap.byCategory).sort((a, b) => b[1] - a[1]);
+        if (!topList.length) {
+            return { text: `Ainda não há despesas confirmadas em ${snap.period}.`, actions: [] };
+        }
+        const biggest = topList[0];
+        const lines = [
+            `🏆 **Seu maior gasto em ${snap.period}:**`,
+            `• **${biggest.descricao}** — **${formatMoney(biggest.valor)}** (${formatDate(biggest.data)} · ${biggest.conta} · ${biggest.categoria})`,
+            '',
+            '**Top 5 maiores gastos individuais:**',
+            ...topList.slice(0, 5).map((t, idx) => `${idx + 1}. ${t.descricao} — **${formatMoney(t.valor)}** (${t.conta})`),
+            '',
+            '**Top categorias de despesa:**',
+            ...sortedCats.slice(0, 4).map(([c, v]) => {
+                const pct = snap.totalExpense > 0 ? ((v / snap.totalExpense) * 100).toFixed(0) : 0;
+                return `• **${c}**: ${formatMoney(v)} (${pct}%)`;
+            })
+        ];
+        return { text: lines.join('\n'), actions: [] };
+    }
+
+    // 5. PERGUNTAS SOBRE RENDA / ENTRADAS / SALÁRIO RECEBIDO
+    if (/quanto recebi|minhas receitas|minhas entradas|quanto entrou|meu salario|meus ganhos|renda total|salarios/.test(q)) {
+        const incCats = Object.entries(snap.byIncomeCategory || {}).sort((a, b) => b[1] - a[1]);
+        const lines = [
+            `📈 **Suas Entradas em ${snap.period}:**`,
+            `• Confirmadas: **${formatMoney(snap.totalIncome)}**`,
+            snap.pendingIncome > 0 ? `• Pendentes (a receber): **${formatMoney(snap.pendingIncome)}**` : null,
+            incCats.length ? '\n**Por fonte:**' : null,
+            ...incCats.map(([c, v]) => `• **${c}**: ${formatMoney(v)}`)
+        ].filter(Boolean);
+        return { text: lines.join('\n'), actions: [] };
+    }
+
+    // 6. ORÇAMENTO DIÁRIO / QUANTO POSSO GASTAR / RESUMO DO MÊS
+    if (/por dia|diario|posso gastar|quanto sobra|fechar o mes|projecao|como esta meu mes|resumo/.test(q)) {
         const statusLine = snap.dailyAllowance >= 0
             ? `Você pode gastar até **${formatMoney(snap.dailyAllowance)}/dia** nos próximos **${snap.remainingDays} dia(s)**.`
-            : `Seu orçamento do mês já foi excedido em **${formatMoney(Math.abs(snap.remainingBudget))}**.`;
-        return `📊 **Resumo de ${snap.period}:**\n• ${statusLine}\n• Entradas: **${formatMoney(snap.totalIncome)}** | Saídas: **${formatMoney(snap.totalExpense)}**\n• Projeção de fechamento no ritmo atual: **${snap.projectedBalance >= 0 ? '+ ' : '- '}${formatMoney(Math.abs(snap.projectedBalance))}**.`;
+            : `Seu orçamento do mês (com meta de ${snap.savingsTargetPct}%) foi excedido em **${formatMoney(Math.abs(snap.remainingBudget))}**.`;
+        return {
+            text: [
+                `📊 **Resumo de ${snap.period}:**`,
+                `• ${statusLine}`,
+                `• Entradas: **${formatMoney(snap.totalIncome)}**${snap.pendingIncome > 0 ? ` (+ ${formatMoney(snap.pendingIncome)} a receber)` : ''}`,
+                `• Saídas: **${formatMoney(snap.totalExpense)}**${snap.pendingExpense > 0 ? ` (+ ${formatMoney(snap.pendingExpense)} pendentes)` : ''}`,
+                `• Saldo em contas hoje: **${formatMoney(snap.bankTotal)}**`,
+                `• Projeção de fechamento no ritmo atual: **${snap.projectedBalance >= 0 ? '+ ' : '- '}${formatMoney(Math.abs(snap.projectedBalance))}**.`
+            ].join('\n'),
+            actions: []
+        };
     }
 
-    // 3. Comparativo com mês passado
+    // 7. COMPARATIVO COM MÊS PASSADO
     if (/mes passado|mes anterior|comparar|comparativo|evolucao/.test(q)) {
         if (snap.prevExpenseTotal <= 0) {
-            return `Ainda não há despesas suficientes no mês anterior para comparar com ${snap.period}. Até agora neste mês você gastou **${formatMoney(snap.totalExpense)}**.`;
+            return {
+                text: `Ainda não há despesas suficientes no mês anterior para comparar com ${snap.period}. Até agora neste mês você gastou **${formatMoney(snap.totalExpense)}**.`,
+                actions: []
+            };
         }
         const diff = snap.totalExpense - snap.prevExpenseTotal;
         const pct = (diff / snap.prevExpenseTotal) * 100;
@@ -4986,13 +5190,13 @@ function answerWithLocalFinancialBrain(question, snap) {
         if (jumps.length && jumps[0].diff > 0) {
             lines.push(`• O que mais subiu: ${jumps.map(j => `**${j.cat}** (+${formatMoney(j.diff)})`).join(', ')}.`);
         }
-        return lines.join('\n');
+        return { text: lines.join('\n'), actions: [] };
     }
 
-    // 4. Assinaturas e parcelas
+    // 8. ASSINATURAS E PARCELAS
     if (/assinatura|parcela|recorrente|fixo|netflix|spotify|comprometido/.test(q)) {
         if (!radar.subscriptions.length && !radar.installments.length) {
-            return 'Não detectei assinaturas recorrentes nem compras parceladas neste mês ainda. Assim que você sincronizar mais ciclos pela Pluggy ou marcar lançamentos mensais, eles aparecem aqui!';
+            return { text: 'Não detectei assinaturas recorrentes nem compras parceladas neste mês ainda.', actions: [] };
         }
         const parts = [`🔁 **Radar de Assinaturas & Parcelas (${formatMoney(radar.monthlyTotal)}/mês):**`];
         if (radar.installments.length) {
@@ -5009,13 +5213,13 @@ function answerWithLocalFinancialBrain(question, snap) {
             });
         }
         parts.push(`\n📅 Comprometido para o próximo mês: **${formatMoney(radar.nextMonthCommitted)}**.`);
-        return parts.join('\n');
+        return { text: parts.join('\n'), actions: [] };
     }
 
-    // 5. Contas bancárias e faturas de cartão
+    // 9. CONTAS BANCÁRIAS E FATURAS DE CARTÃO
     if (/conta|saldo|fatura|cartao|picpay|santander|itau|nubank|inter|banco/.test(q)) {
         const banks = snap.banks || [];
-        if (!banks.length) return 'Nenhuma conta conectada ainda. Conecte seus bancos na aba **Open Finance & CSV**!';
+        if (!banks.length) return { text: 'Nenhuma conta conectada ainda. Conecte seus bancos na aba **Open Finance & CSV**!', actions: [] };
         const specificBank = banks.filter(b => q.includes(normalizeStr(resolveBankName(b.instituicao, b.agenciaConta))));
         const list = specificBank.length ? specificBank : banks;
         const lines = list.map(b => {
@@ -5023,35 +5227,79 @@ function answerWithLocalFinancialBrain(question, snap) {
             const isCard = b.tipoConta === 'Cartão de Crédito' || b.pluggyAccountType === 'CREDIT';
             return `• **${name}** (${b.tipoConta}): ${isCard ? 'Fatura' : 'Saldo'} **${formatMoney(b.saldo)}**${isCard && b.balanceDueDate ? ` (venc. ${formatDate(b.balanceDueDate)})` : ''}`;
         });
-        return `🏦 **Suas Contas & Faturas:**\n${lines.join('\n')}\n• Liquidez total em conta: **${formatMoney(snap.bankTotal)}**.`;
+        return { text: `🏦 **Suas Contas & Faturas:**\n${lines.join('\n')}\n• Liquidez total em conta: **${formatMoney(snap.bankTotal)}**.`, actions: [] };
     }
 
-    // 6. Busca por categoria ou palavra-chave (ex.: "quanto gastei no ifood / uber / pix / alimentacao / mercado")
+    // 10. ONDE ECONOMIZAR / DICAS
+    if (/economiz|cortar|reduzir|dica|poupar|guardar/.test(q)) {
+        const varCats = Object.entries(snap.byCategory)
+            .filter(([c]) => !['Moradia', 'Utilidades', 'Impostos', 'Saúde'].includes(c))
+            .sort((a, b) => b[1] - a[1]);
+        const lines = [`💡 **Onde você tem mais margem para economizar em ${snap.period}:**`];
+        if (varCats.length) {
+            lines.push(`• Maior gasto variável: **${varCats[0][0]}** (**${formatMoney(varCats[0][1])}**). Reduzir 20% já libera **${formatMoney(varCats[0][1] * 0.2)}**!`);
+        }
+        if (radar.subscriptions.length) {
+            const subSum = radar.subscriptions.reduce((s, x) => s + x.valor, 0);
+            lines.push(`• Suas assinaturas somam **${formatMoney(subSum)}/mês** (**${formatMoney(subSum * 12)}/ano**). Vale revisar se usa todas.`);
+        }
+        lines.push(`• Mantendo seus gastos em até **${formatMoney(Math.max(0, snap.dailyAllowance))}/dia**, você fecha o mês dentro da sua meta.`);
+        return { text: lines.join('\n'), actions: [] };
+    }
+
+    // 11. BUSCA POR CATEGORIA DE DESPESA (nunca casa categorias de renda como Salário!) ou PALAVRA-CHAVE
     const expenses = (snap.monthTxs || []).filter(t => t.tipo === 'despesa');
-    const matchedCat = Object.keys(snap.byCategory).find(c => q.includes(normalizeStr(c)));
+    const validExpCats = Object.keys(snap.byCategory).filter(c => !INCOME_ONLY_CATEGORIES.includes(c));
+    const matchedCat = validExpCats.find(c => q.includes(normalizeStr(c)));
     if (matchedCat) {
         const catTotal = snap.byCategory[matchedCat] || 0;
-        const catItems = expenses.filter(t => t.categoria === matchedCat);
+        const catItems = expenses
+            .filter(t => (INCOME_ONLY_CATEGORIES.includes(t.categoria) ? autoCategorize(t.descricao, 'despesa').cat : (t.categoria || 'Outros')) === matchedCat)
+            .sort((a, b) => (parseFloat(b.valor) || 0) - (parseFloat(a.valor) || 0));
         const share = snap.totalExpense > 0 ? ((catTotal / snap.totalExpense) * 100).toFixed(0) : 0;
-        return `🏷️ **${matchedCat} em ${snap.period}:**\n• Total gasto: **${formatMoney(catTotal)}** (${share}% das suas despesas, em ${catItems.length} lançamento(s)).\n• Maior gasto: ${catItems.sort((a, b) => b.valor - a.valor)[0]?.descricao || '—'} (${formatMoney(catItems[0]?.valor || 0)}).`;
+        return {
+            text: [
+                `🏷️ **${matchedCat} em ${snap.period}:**`,
+                `• Total gasto: **${formatMoney(catTotal)}** (${share}% das despesas, em ${catItems.length} lançamento(s))`,
+                catItems.length ? `• Maiores itens:\n${catItems.slice(0, 3).map(i => `  - ${i.descricao}: **${formatMoney(i.valor)}**`).join('\n')}` : ''
+            ].filter(Boolean).join('\n'),
+            actions: []
+        };
     }
 
-    const searchKeywords = q.replace(/\b(quanto|gastei|gasto|com|em|no|na|nos|nas|de|do|da|este|esse|mes|meu|minha|qual|quais|foram|foi|sobre|o|a|os|as)\b/g, '').trim().split(/\s+/).filter(w => w.length >= 3);
-    if (searchKeywords.length && !/maior|onde|economiz|dica|resumo/.test(q)) {
+    const stopWords = /\b(quanto|gastei|gasto|com|em|no|na|nos|nas|de|do|da|dos|das|este|esse|mes|meu|minha|qual|quais|foram|foi|sobre|para|pra|irei|vou|vai|receber|pagar|parte|segunda|primeira|terceira|decimo|terceiro|salario|hoje|amanha|agora|aqui|isso|como|esta|estao|tem|tenho|pode|posso|quero|queria|saber|ver|me|te|se|por|um|uma|uns|umas|que|e|o|a|os|as)\b/g;
+    const searchKeywords = q.replace(stopWords, ' ').replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(w => w.length >= 3 && !/^\d+$/.test(w));
+    if (searchKeywords.length) {
         const kw = searchKeywords[0];
-        const found = expenses.filter(t => normalizeStr(`${t.descricao} ${t.metodo} ${t.conta} ${t.categoria}`).includes(kw));
+        const found = expenses.filter(t => normalizeStr(`${t.descricao} ${t.metodo} ${t.conta}`).includes(kw));
         if (found.length) {
             const sum = found.reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
-            const top3 = [...found].sort((a, b) => b.valor - a.valor).slice(0, 3).map(t => `${t.descricao} (${formatMoney(t.valor)})`).join(', ');
-            return `🔎 **Busca por "${kw}" em ${snap.period}:**\n• Encontrei **${found.length} saída(s)** somando **${formatMoney(sum)}**.\n• Principais: ${top3}.`;
+            const top3 = [...found].sort((a, b) => (parseFloat(b.valor) || 0) - (parseFloat(a.valor) || 0)).slice(0, 3);
+            return {
+                text: [
+                    `🔎 **Busca por "${kw}" em ${snap.period}:**`,
+                    `• Encontrei **${found.length} saída(s)** somando **${formatMoney(sum)}**`,
+                    ...top3.map(t => `• ${t.descricao} — **${formatMoney(t.valor)}** (${formatDate(t.data)})`)
+                ].join('\n'),
+                actions: []
+            };
         }
     }
 
-    // 7. Maiores gastos / onde economizar / resumo geral
-    const sortedCats = Object.entries(snap.byCategory).sort((a, b) => b[1] - a[1]);
-    const topCatsTxt = sortedCats.slice(0, 3).map(([c, v], idx) => `${idx + 1}. **${c}**: ${formatMoney(v)}`).join('\n') || 'Sem gastos registrados ainda.';
-    const topTxTxt = (snap.topExpenses || []).slice(0, 3).map(t => `• ${t.descricao}: **${formatMoney(t.valor)}** (${t.conta || 'Manual'})`).join('\n');
-    return `💡 **Resumo dos Maiores Gastos (${snap.period}):**\n${topCatsTxt}\n\n**Top saídas individuais:**\n${topTxTxt || '• Nenhum lançamento ainda.'}\n\n💰 Limite sugerido hoje: **${formatMoney(Math.max(0, snap.dailyAllowance))}/dia**.`;
+    // 12. FALLBACK TRANSPARENTE E ÚTIL (nunca responde com dados errados!)
+    return {
+        text: [
+            `Não entendi exatamente esse pedido no modo local, mas aqui está o seu panorama real de **${snap.period}**:`,
+            `• Entradas: **${formatMoney(snap.totalIncome)}** | Saídas: **${formatMoney(snap.totalExpense)}**`,
+            `• Limite sugerido hoje: **${formatMoney(Math.max(0, snap.dailyAllowance))}/dia**`,
+            '',
+            'Você pode testar frases como:',
+            '• "Irei receber 740 + 600 de salário"',
+            '• "Posso gastar R$ 200 hoje?" ou "Parcelar 900 em 3x"',
+            '• "Qual foi meu maior gasto?" ou "Quanto gastei com mercado?"'
+        ].join('\n'),
+        actions: []
+    };
 }
 
 async function handleAiChatSubmit(e) {
@@ -5063,9 +5311,9 @@ async function handleAiChatSubmit(e) {
     input.value = '';
 
     appendAiMessage(question, 'user');
-    const snap = await ensureFinancialSnapshot();
+    const snap = await refreshCopilotSnapshot();
 
-    // Tenta Gemini gratuito na Vercel apenas se hospedado em HTTP(S) e se ainda não caiu para modo local
+    // Tenta Gemini gratuito na Vercel apenas se hospedado em HTTP(S) e se GEMINI_API_KEY estiver configurada
     const proxyBase = getPluggyProxyBaseUrl();
     const canTryServer = proxyBase && aiServerAvailable !== false && window.location.protocol.startsWith('http');
     if (canTryServer) {
@@ -5076,17 +5324,29 @@ async function handleAiChatSubmit(e) {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     question,
+                    history: aiChatHistory.slice(-6),
                     context: {
                         period: snap.period,
                         totalIncome: snap.totalIncome,
+                        pendingIncome: snap.pendingIncome,
                         totalExpense: snap.totalExpense,
+                        pendingExpense: snap.pendingExpense,
                         prevExpenseTotal: snap.prevExpenseTotal,
                         bankTotal: snap.bankTotal,
                         remainingDays: snap.remainingDays,
+                        savingsTargetPct: snap.savingsTargetPct,
+                        remainingBudget: snap.remainingBudget,
                         dailyAllowance: snap.dailyAllowance,
                         projectedBalance: snap.projectedBalance,
                         byCategory: snap.byCategory,
+                        byIncomeCategory: snap.byIncomeCategory,
                         topExpenses: snap.topExpenses,
+                        banks: (snap.banks || []).map(b => ({
+                            nome: resolveBankName(b.instituicao, b.agenciaConta),
+                            tipo: b.tipoConta,
+                            saldoOuFatura: b.saldo,
+                            vencimento: b.balanceDueDate || null
+                        })),
                         radar: snap.radar
                     }
                 })
@@ -5097,6 +5357,7 @@ async function handleAiChatSubmit(e) {
                 const modeLbl = document.getElementById('aiModeLabel');
                 if (modeLbl) modeLbl.textContent = 'Gemini Flash · Cota gratuita';
                 if (thinkingEl) thinkingEl.remove();
+                aiChatHistory.push({ role: 'user', text: question }, { role: 'model', text: data.reply });
                 appendAiMessage(data.reply, 'bot');
                 return;
             }
@@ -5109,8 +5370,11 @@ async function handleAiChatSubmit(e) {
     }
 
     // Motor analítico local 100% gratuito, instantâneo e privado!
-    const reply = answerWithLocalFinancialBrain(question, snap);
-    appendAiMessage(reply, 'bot');
+    const result = answerWithLocalFinancialBrain(question, snap);
+    const replyText = typeof result === 'string' ? result : result.text;
+    const replyActions = typeof result === 'object' && Array.isArray(result.actions) ? result.actions : [];
+    aiChatHistory.push({ role: 'user', text: question }, { role: 'model', text: replyText });
+    appendAiMessage(replyText, 'bot', replyActions);
 }
 
 /* ---------- ANALISADOR DE ENTRADAS, SAÍDAS, TRANSFERÊNCIAS E DUPLICATAS ---------- */
