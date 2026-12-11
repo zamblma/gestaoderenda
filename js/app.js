@@ -5021,6 +5021,63 @@ function answerWithLocalFinancialBrain(question, snap) {
     const amounts = extractMoneyAmounts(question);
     const amountsSum = amounts.reduce((a, b) => a + b, 0);
 
+    // 0. Saudações / agradecimentos humanos
+    if (/^(oi|ola|e ai|eai|bom dia|boa tarde|boa noite|tudo bem|fala|salve)\b/.test(q) && q.length < 30) {
+        const netNow = (snap.totalIncome + snap.pendingIncome) - (snap.totalExpense + snap.pendingExpense);
+        return {
+            text: `Olá! 👋 Tudo certo por aqui! Em **${snap.period}**, você está com **${formatMoney(snap.totalIncome)}** de entradas${snap.pendingIncome > 0 ? ` (+ ${formatMoney(snap.pendingIncome)} a receber)` : ''} e **${formatMoney(snap.totalExpense)}** de saídas (${netNow >= 0 ? `no azul em +${formatMoney(netNow)}` : `no vermelho em ${formatMoney(netNow)}`}).\n\nComo posso te ajudar hoje? Pode perguntar sobre limites diários, contas, faturas ou pedir dicas para economizar!`,
+            actions: []
+        };
+    }
+    if (/^(obrigad|valeu|show|perfeito|top|blz|beleza|legal)\b/.test(q) && q.length < 30) {
+        return { text: 'Por nada! 😊 Sempre que quiser simular uma compra, conferir seu limite diário ou analisar seus gastos, é só chamar por aqui.', actions: [] };
+    }
+
+    // 0.5. Pergunta conversacional sobre "ficar no verde / no azul / sair do vermelho / gastar menos de X"
+    if (/ficar no verde|ficar no azul|fechar no verde|fechar no azul|sair do vermelho|estou no vermelho|no positivo|gastar menos de|menos de /.test(q)) {
+        const expectedIn = snap.totalIncome + snap.pendingIncome;
+        const totalOut = snap.totalExpense + snap.pendingExpense;
+        const freeZeroPct = expectedIn - totalOut;
+        const dailyZeroPct = freeZeroPct / Math.max(1, snap.remainingDays);
+        const dailyWithGoal = snap.dailyAllowance;
+        const askedVal = amounts.length ? amounts[0] : null;
+        const varCats = Object.entries(snap.byCategory || {})
+            .filter(([c]) => !['Moradia', 'Utilidades', 'Impostos', 'Saúde'].includes(c))
+            .sort((a, b) => b[1] - a[1]);
+
+        const lines = [];
+        if (freeZeroPct < 0) {
+            lines.push(`⚠️ **Neste momento, suas saídas em ${snap.period} (${formatMoney(totalOut)}) já passaram das entradas registradas (${formatMoney(expectedIn)}) em ${formatMoney(Math.abs(freeZeroPct))}.**`);
+            lines.push(`• Para ficar no verde **sem novas entradas**, você precisaria reduzir ou compensar **${formatMoney(Math.abs(freeZeroPct))}** (ou registrar alguma renda que ainda vai cair este mês, como 2ª parcela do salário / 13º).`);
+            if (snap.bankTotal > 0) {
+                lines.push(`• Olhando apenas o **dinheiro disponível em conta hoje (${formatMoney(snap.bankTotal)})**, o ritmo máximo até o fim do mês seria **${formatMoney(snap.bankTotal / Math.max(1, snap.remainingDays))}/dia** nos próximos ${snap.remainingDays} dia(s).`);
+            }
+        } else {
+            if (askedVal) {
+                const fitsZero = askedVal <= dailyZeroPct + 0.05;
+                const fitsGoal = askedVal <= dailyWithGoal + 0.05;
+                if (fitsGoal) {
+                    lines.push(`✅ **Sim!** Gastando até **${formatMoney(askedVal)}/dia** você fecha **${snap.period} no verde** e ainda bate sua meta de guardar **${snap.savingsTargetPct}%**!`);
+                } else if (fitsZero) {
+                    lines.push(`👍 **Sim, para empatar no verde dá!** Seu teto para fechar no azul (sem sobrar extra) é **${formatMoney(dailyZeroPct)}/dia**, e para ainda guardar **${snap.savingsTargetPct}%** o ideal é ficar abaixo de **${formatMoney(Math.max(0, dailyWithGoal))}/dia**.`);
+                } else {
+                    lines.push(`⚠️ **Precisa gastar um pouco menos que ${formatMoney(askedVal)}/dia.**`);
+                    lines.push(`• Para fechar **no verde (zero a zero)**: até **${formatMoney(dailyZeroPct)}/dia** nos próximos ${snap.remainingDays} dia(s).`);
+                    lines.push(`• Para fechar **guardando ${snap.savingsTargetPct}%**: até **${formatMoney(Math.max(0, dailyWithGoal))}/dia**.`);
+                }
+            } else {
+                lines.push(`💚 **Para fechar ${snap.period} no verde:**`);
+                lines.push(`• Teto para empatar no azul (0% meta): **${formatMoney(dailyZeroPct)}/dia** (saldo livre: ${formatMoney(freeZeroPct)})`);
+                lines.push(`• Teto guardando ${snap.savingsTargetPct}%: **${formatMoney(Math.max(0, dailyWithGoal))}/dia**`);
+            }
+        }
+
+        if (varCats.length) {
+            lines.push(`\n💡 **Dica prática:** sua maior categoria variável hoje é **${varCats[0][0]}** (${formatMoney(varCats[0][1])}). Segurar ~20% nela já libera **${formatMoney(varCats[0][1] * 0.2)}** no mês!`);
+        }
+        return { text: lines.join('\n'), actions: [] };
+    }
+
     // 1. SIMULAÇÃO DE RENDA FUTURA ("irei receber 740 + 600 de 13º e segunda parte do salário", "vou receber...", "vai entrar...")
     const isFutureIncomeIntent = amountsSum > 0 && /irei receber|vou receber|vai entrar|vou ganhar|receberei|devo receber|a receber|vai cair|decimo terceiro|13o|segunda parte|bonus|freela de|entrada de/.test(q);
     if (isFutureIncomeIntent) {
@@ -5230,20 +5287,27 @@ function answerWithLocalFinancialBrain(question, snap) {
         return { text: `🏦 **Suas Contas & Faturas:**\n${lines.join('\n')}\n• Liquidez total em conta: **${formatMoney(snap.bankTotal)}**.`, actions: [] };
     }
 
-    // 10. ONDE ECONOMIZAR / DICAS
-    if (/economiz|cortar|reduzir|dica|poupar|guardar/.test(q)) {
+    // 10. ONDE ECONOMIZAR / DICAS / AJUDA / ORGANIZAÇÃO
+    if (/economiz|cortar|reduzir|dica|poupar|guardar|me ajuda|o que eu faco|como organiz|gastando muito|conselho/.test(q)) {
         const varCats = Object.entries(snap.byCategory)
             .filter(([c]) => !['Moradia', 'Utilidades', 'Impostos', 'Saúde'].includes(c))
             .sort((a, b) => b[1] - a[1]);
-        const lines = [`💡 **Onde você tem mais margem para economizar em ${snap.period}:**`];
+        const expectedIn = snap.totalIncome + snap.pendingIncome;
+        const totalOut = snap.totalExpense + snap.pendingExpense;
+        const freeNow = expectedIn - totalOut;
+        const lines = [`💡 **Dicas personalizadas para o seu ${snap.period}:**`];
+        if (freeNow < 0) {
+            lines.push(`• **Prioridade 1:** suas saídas (${formatMoney(totalOut)}) superam as entradas cadastradas (${formatMoney(expectedIn)}) em **${formatMoney(Math.abs(freeNow))}**. Se ainda vai receber algum valor este mês, cadastre como *Pendente* para o cálculo ficar exato!`);
+        } else {
+            lines.push(`• **Ritmo seguro:** mantendo seus gastos em até **${formatMoney(Math.max(0, snap.dailyAllowance))}/dia**, você fecha no azul e guarda sua meta de ${snap.savingsTargetPct}%.`);
+        }
         if (varCats.length) {
-            lines.push(`• Maior gasto variável: **${varCats[0][0]}** (**${formatMoney(varCats[0][1])}**). Reduzir 20% já libera **${formatMoney(varCats[0][1] * 0.2)}**!`);
+            lines.push(`• **Onde cortar mais fácil:** sua maior categoria variável é **${varCats[0][0]}** (**${formatMoney(varCats[0][1])}**). Cortar 20% libera **${formatMoney(varCats[0][1] * 0.2)}** imediatamente.`);
         }
         if (radar.subscriptions.length) {
             const subSum = radar.subscriptions.reduce((s, x) => s + x.valor, 0);
-            lines.push(`• Suas assinaturas somam **${formatMoney(subSum)}/mês** (**${formatMoney(subSum * 12)}/ano**). Vale revisar se usa todas.`);
+            lines.push(`• **Assinaturas:** você tem **${formatMoney(subSum)}/mês** (${formatMoney(subSum * 12)}/ano) em recorrentes — vale revisar se está usando todas.`);
         }
-        lines.push(`• Mantendo seus gastos em até **${formatMoney(Math.max(0, snap.dailyAllowance))}/dia**, você fecha o mês dentro da sua meta.`);
         return { text: lines.join('\n'), actions: [] };
     }
 
@@ -5352,10 +5416,10 @@ async function handleAiChatSubmit(e) {
                 })
             });
             const data = await res.json().catch(() => ({}));
-            if (res.ok && data.mode === 'gemini' && data.reply) {
+            if (res.ok && (data.mode === 'gemini' || data.mode === 'groq') && data.reply) {
                 aiServerAvailable = true;
                 const modeLbl = document.getElementById('aiModeLabel');
-                if (modeLbl) modeLbl.textContent = 'Gemini Flash · Cota gratuita';
+                if (modeLbl) modeLbl.textContent = data.mode === 'gemini' ? 'IA Gemini Flash · Grátis' : 'IA Llama 70B · Grátis';
                 if (thinkingEl) thinkingEl.remove();
                 aiChatHistory.push({ role: 'user', text: question }, { role: 'model', text: data.reply });
                 appendAiMessage(data.reply, 'bot');

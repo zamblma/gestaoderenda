@@ -1,6 +1,9 @@
-// Vercel Serverless Function (Opcional) — Assistente Financeiro via Gemini API (Cota Gratuita Google AI Studio)
-// Se GEMINI_API_KEY não estiver configurada na Vercel, retorna { mode: 'local_fallback' } com HTTP 200
-// para o frontend usar o motor local 100% gratuito e privado sem gerar nenhum erro.
+// Vercel Serverless Function — Assistente Financeiro Conversacional (Estilo Pierre)
+// Suporta 100% GRÁTIS (sem cartão de crédito):
+//   - GEMINI_API_KEY (Google AI Studio — https://aistudio.google.com/apikey)
+//   - ou GROQ_API_KEY (Groq Cloud — https://console.groq.com/keys)
+// Se nenhuma chave estiver configurada na Vercel, retorna { mode: 'local_fallback', reason: 'no_key' }
+// para o frontend usar o motor local gratuito sem erros.
 
 function setCors(req, res) {
     const allowedList = String(process.env.ALLOWED_ORIGIN || 'https://zamblma.github.io')
@@ -30,45 +33,35 @@ function setCors(req, res) {
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 }
 
-export default async function handler(req, res) {
-    setCors(req, res);
-    if (req.method === 'OPTIONS') return res.status(200).end();
-    if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' });
-
-    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-    if (!apiKey) {
-        return res.status(200).json({ ok: true, mode: 'local_fallback' });
-    }
-
-    const question = String(req.body?.question || '').trim().slice(0, 600);
-    const context = req.body?.context || {};
-    const history = Array.isArray(req.body?.history) ? req.body.history.slice(-6) : [];
-    if (!question) {
-        return res.status(400).json({ error: 'Informe uma pergunta.' });
-    }
-
-    const systemText = [
-        'Você é o Aureon Copilot, um assistente financeiro pessoal brasileiro (estilo Pierre Finance), direto, inteligente, empático e extremamente preciso com números.',
-        'Responda em português do Brasil (pt-BR), de forma clara e objetiva (use bullets curtos quando listar itens), usando APENAS os dados reais do usuário abaixo.',
-        'Se o usuário informar valores futuros que vai receber (ex.: renda extra, bônus ou parcelas de salário) ou gastar, faça a soma exata e simule o novo saldo do mês e o novo limite diário com precisão.',
-        'Formate valores em R$ (ex.: R$ 1.340,00). Nunca invente lançamentos nem use itálico com asterisco simples (*).',
+function buildSystemPrompt(context) {
+    return [
+        'Você é o Aureon Copilot, um consultor e assistente financeiro pessoal brasileiro (no estilo do Pierre Finance): humano, amigável, direto, conversacional e muito prático.',
+        'Responda SEMPRE em português do Brasil (pt-BR), como uma conversa natural de WhatsApp/consultor amigo — sem robô, sem enrolação.',
+        'Regras importantes:',
+        '1. Use APENAS os números reais do usuário no JSON abaixo. Nunca invente transações nem saldos.',
+        '2. Quando o usuário perguntar sobre "ficar no verde / no azul", "quanto posso gastar", ou informar valores que vai receber/gastar (ex.: 740 + 600), faça a matemática exata passo a passo (mostrando tanto o cenário para empatar no verde quanto guardando a meta de economia).',
+        '3. Sempre dê 1 ou 2 dicas práticas e personalizadas olhando as categorias/assinaturas/faturas reais do usuário.',
+        '4. Formate valores em R$ (ex.: R$ 49,57). Use **negrito** para números-chave e bullets "•" curtos. Nunca use itálico com asterisco simples (*).',
         '',
         `DADOS REAIS DO USUÁRIO (${context.period || 'Mês atual'}):`,
-        JSON.stringify(context).slice(0, 9000)
+        JSON.stringify(context).slice(0, 11000)
     ].join('\n');
+}
 
+async function callGemini(apiKey, systemText, history, question) {
     const contents = [
         ...history.map(h => ({
             role: h.role === 'user' ? 'user' : 'model',
-            parts: [{ text: String(h.text || '').slice(0, 800) }]
+            parts: [{ text: String(h.text || '').slice(0, 1000) }]
         })),
         { role: 'user', parts: [{ text: question }] }
     ];
 
-    const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
+    let lastErr = '';
     for (const model of models) {
         try {
-            const geminiRes = await fetch(
+            const res = await fetch(
                 `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
                 {
                     method: 'POST',
@@ -76,20 +69,93 @@ export default async function handler(req, res) {
                     body: JSON.stringify({
                         systemInstruction: { parts: [{ text: systemText }] },
                         contents,
-                        generationConfig: { temperature: 0.3, maxOutputTokens: 550 }
+                        generationConfig: { temperature: 0.45, maxOutputTokens: 700 }
                     })
                 }
             );
-            if (!geminiRes.ok) continue;
-            const data = await geminiRes.json();
-            const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-            if (reply) {
-                return res.status(200).json({ ok: true, mode: 'gemini', model, reply });
+            if (!res.ok) {
+                lastErr = `${model}:HTTP_${res.status}`;
+                continue;
             }
+            const data = await res.json();
+            const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+            if (reply) return { ok: true, provider: 'gemini', model, reply };
         } catch (err) {
-            // tenta próximo modelo
+            lastErr = `${model}:${err.message}`;
         }
     }
+    return { ok: false, error: lastErr || 'gemini_failed' };
+}
 
-    return res.status(200).json({ ok: true, mode: 'local_fallback' });
+async function callGroq(apiKey, systemText, history, question) {
+    const messages = [
+        { role: 'system', content: systemText },
+        ...history.map(h => ({
+            role: h.role === 'user' ? 'user' : 'assistant',
+            content: String(h.text || '').slice(0, 1000)
+        })),
+        { role: 'user', content: question }
+    ];
+    try {
+        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${apiKey}`
+            },
+            body: JSON.stringify({
+                model: 'llama-3.3-70b-versatile',
+                messages,
+                temperature: 0.45,
+                max_tokens: 700
+            })
+        });
+        if (!res.ok) return { ok: false, error: `groq:HTTP_${res.status}` };
+        const data = await res.json();
+        const reply = data?.choices?.[0]?.message?.content?.trim();
+        if (reply) return { ok: true, provider: 'groq', model: 'llama-3.3-70b', reply };
+        return { ok: false, error: 'groq_empty' };
+    } catch (err) {
+        return { ok: false, error: err.message };
+    }
+}
+
+export default async function handler(req, res) {
+    setCors(req, res);
+    if (req.method === 'OPTIONS') return res.status(200).end();
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' });
+
+    const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+    const groqKey = (process.env.GROQ_API_KEY || '').trim();
+    if (!geminiKey && !groqKey) {
+        return res.status(200).json({ ok: true, mode: 'local_fallback', reason: 'no_key' });
+    }
+
+    const question = String(req.body?.question || '').trim().slice(0, 800);
+    const context = req.body?.context || {};
+    const history = Array.isArray(req.body?.history) ? req.body.history.slice(-10) : [];
+    if (!question) {
+        return res.status(400).json({ error: 'Informe uma pergunta.' });
+    }
+
+    const systemText = buildSystemPrompt(context);
+    let lastReason = '';
+
+    if (geminiKey) {
+        const gRes = await callGemini(geminiKey, systemText, history, question);
+        if (gRes.ok) {
+            return res.status(200).json({ ok: true, mode: 'gemini', model: gRes.model, reply: gRes.reply });
+        }
+        lastReason = gRes.error;
+    }
+
+    if (groqKey) {
+        const qRes = await callGroq(groqKey, systemText, history, question);
+        if (qRes.ok) {
+            return res.status(200).json({ ok: true, mode: 'groq', model: qRes.model, reply: qRes.reply });
+        }
+        lastReason = qRes.error;
+    }
+
+    return res.status(200).json({ ok: true, mode: 'local_fallback', reason: lastReason || 'provider_error' });
 }
