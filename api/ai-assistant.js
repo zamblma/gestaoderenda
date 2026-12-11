@@ -130,8 +130,8 @@ async function callGemini(apiKey, systemText, history, question) {
     // 1) Tenta aliases oficiais evergreen do Google AI Studio (+ último modelo que funcionou no cache)
     const fastCandidates = [
         cachedWorkingStudioModel,
-        'gemini-flash-latest',
-        'gemini-flash-lite-latest'
+        'gemini-flash-lite-latest',
+        'gemini-flash-latest'
     ].filter(Boolean);
 
     let studioAuthBlocked = false;
