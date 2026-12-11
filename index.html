@@ -1905,7 +1905,7 @@
 </div>
 
 <!-- MODAL: CONFIRMAÇÃO -->
-<div class="modal-overlay" id="confirmModal">
+<div class="modal-overlay" id="confirmModal" style="z-index: 1500;">
     <div class="modal" style="max-width:380px;">
         <div class="modal-header">
             <h2>Confirmar Ação</h2>
@@ -2142,8 +2142,9 @@
             </div>
         </div>
 
-        <div style="display:flex; justify-content:flex-end; margin-top:16px;">
-            <button type="button" class="btn btn-outline" onclick="closeCashflowAnalysisModal()">Fechar</button>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:16px;">
+            <button type="button" class="btn btn-outline btn-sm" id="btnRestoreDismissedAudit" onclick="restoreDismissedAuditItems()" style="display:none;"><i class="fa-solid fa-rotate-left"></i> Restaurar marcados como corretos</button>
+            <button type="button" class="btn btn-outline" style="margin-left:auto;" onclick="closeCashflowAnalysisModal()">Fechar</button>
         </div>
     </div>
 </div>
@@ -2151,6 +2152,6 @@
 <!-- TOAST CONTAINER -->
 <div class="toast-container" id="toastContainer"></div>
 
-<script src="js/app.js?v=8"></script>
+<script src="js/app.js?v=9"></script>
 </body>
 </html>

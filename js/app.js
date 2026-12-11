@@ -2195,6 +2195,7 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
         const existingBanks = await loadBanks();
         const existingTxs = await fetchCollection('transactions');
         const existingPluggyIds = new Set(existingTxs.map(t => t.pluggyTxId).filter(Boolean));
+        getDeletedPluggyIds().forEach(delId => existingPluggyIds.add(delId));
         // Conta apenas transações sem pluggyTxId (ex.: importadas via CSV/manual) para não engolir
         // 2 PIX/compras idênticos no mesmo dia vindos com pluggyTxId diferentes!
         const manualKeyCounts = {};
@@ -4298,7 +4299,76 @@ async function saveTransaction() {
 /* ---------- ANALISADOR DE ENTRADAS, SAÍDAS, TRANSFERÊNCIAS E DUPLICATAS ---------- */
 let lastDetectedTransfers = [];
 
+function getDeletedPluggyIds() {
+    try {
+        const raw = localStorage.getItem('aureon_deleted_pluggy_ids_' + currentProfileId);
+        return new Set(JSON.parse(raw || '[]'));
+    } catch (e) {
+        return new Set();
+    }
+}
+
+function rememberDeletedPluggyId(pluggyTxId) {
+    if (!pluggyTxId) return;
+    try {
+        const set = getDeletedPluggyIds();
+        set.add(pluggyTxId);
+        // Mantém até 1000 IDs mais recentes para evitar crescer indefinidamente
+        const arr = [...set].slice(-1000);
+        localStorage.setItem('aureon_deleted_pluggy_ids_' + currentProfileId, JSON.stringify(arr));
+    } catch (e) {}
+}
+
+function getDismissedAuditKeys() {
+    try {
+        const raw = localStorage.getItem('aureon_audit_dismissed_' + currentProfileId);
+        return new Set(JSON.parse(raw || '[]'));
+    } catch (e) {
+        return new Set();
+    }
+}
+
+function isMicroYieldTx(t) {
+    const val = parseFloat(t.valor) || 0;
+    if (val >= 1.0) return false;
+    const desc = normalizeStr(`${t.descricao || ''} ${t.categoria || ''}`);
+    return /rendim|juros|divid|cashback|cdb|selic|jcp|provent|cofrinho|caixinha|remuner|poupanca|renda fixa|picpay/.test(desc) || t.tipo === 'receita';
+}
+
+function makeTransferAuditKey(outId, inId) {
+    return `tr:${outId}|${inId}`;
+}
+
+function makeDuplicateAuditKey(group) {
+    const ids = group.map(i => i.id).sort().join(',');
+    return `dup:${group[0].data}|${group[0].tipo}|${(parseFloat(group[0].valor) || 0).toFixed(2)}|${ids}`;
+}
+
+async function dismissAuditItem(key) {
+    if (!key) return;
+    try {
+        const set = getDismissedAuditKeys();
+        set.add(key);
+        localStorage.setItem('aureon_audit_dismissed_' + currentProfileId, JSON.stringify([...set]));
+    } catch (e) {}
+    await renderCashflowAnalysisModal();
+    const txs = await loadTransactions();
+    updateDashboardAuditBanner(txs);
+    showToast('Marcado como correto! Não aparecerá mais nos alertas.', 'success');
+}
+
+async function restoreDismissedAuditItems() {
+    try {
+        localStorage.removeItem('aureon_audit_dismissed_' + currentProfileId);
+    } catch (e) {}
+    await renderCashflowAnalysisModal();
+    const txs = await loadTransactions();
+    updateDashboardAuditBanner(txs);
+    showToast('Itens marcados como corretos foram restaurados para revisão.', 'info');
+}
+
 function analyzeCashflowAnomalies(allTransactions) {
+    const dismissed = getDismissedAuditKeys();
     const realMonthTxs = getMonthTransactions(allTransactions).filter(t => !t.virtual);
     const candidates = realMonthTxs.filter(t => !isInternalTransfer(t));
 
@@ -4311,6 +4381,7 @@ function analyzeCashflowAnomalies(allTransactions) {
     outs.forEach(outTx => {
         if (usedTransferIds.has(outTx.id)) return;
         const outVal = parseFloat(outTx.valor) || 0;
+        if (outVal < 1.0) return; // Ignora micro-valores (< R$ 1,00) na detecção de transferências
         const outMs = parseTxDate(outTx.data).getTime();
         const outBank = normalizeStr(outTx.conta || '');
 
@@ -4348,15 +4419,20 @@ function analyzeCashflowAnomalies(allTransactions) {
         if (bestMatch && bestScore > 0) {
             usedTransferIds.add(outTx.id);
             usedTransferIds.add(bestMatch.id);
-            const diffDays = Math.round(Math.abs(parseTxDate(bestMatch.data).getTime() - outMs) / (1000 * 60 * 60 * 24));
-            transfers.push({ outTx, inTx: bestMatch, valor: outVal, diffDays });
+            const auditKey = makeTransferAuditKey(outTx.id, bestMatch.id);
+            if (!dismissed.has(auditKey)) {
+                const diffDays = Math.round(Math.abs(parseTxDate(bestMatch.data).getTime() - outMs) / (1000 * 60 * 60 * 24));
+                transfers.push({ auditKey, outTx, inTx: bestMatch, valor: outVal, diffDays });
+            }
         }
     });
 
     // 2. Detecta possíveis duplicatas na mesma data (mesmo valor, mesmo tipo, mesma data)
+    //    Ignora micro-rendimentos (< R$ 1,00 como R$ 0,09 de rendimento diário) e grupos já marcados como corretos!
     const duplicates = [];
     const dupGroups = {};
     candidates.forEach(t => {
+        if (isMicroYieldTx(t)) return;
         const valKey = (parseFloat(t.valor) || 0).toFixed(2);
         const k = `${t.data}|${t.tipo}|${valKey}`;
         if (!dupGroups[k]) dupGroups[k] = [];
@@ -4364,8 +4440,10 @@ function analyzeCashflowAnomalies(allTransactions) {
     });
     Object.values(dupGroups).forEach(group => {
         if (group.length >= 2) {
-            // Mostra qualquer grupo com 2+ lançamentos iguais na mesma data
+            const auditKey = makeDuplicateAuditKey(group);
+            if (dismissed.has(auditKey)) return;
             duplicates.push({
+                auditKey,
                 data: group[0].data,
                 tipo: group[0].tipo,
                 valor: parseFloat(group[0].valor) || 0,
@@ -4374,7 +4452,7 @@ function analyzeCashflowAnomalies(allTransactions) {
         }
     });
 
-    return { realMonthTxs, transfers, duplicates };
+    return { realMonthTxs, transfers, duplicates, dismissedCount: dismissed.size };
 }
 
 function updateDashboardAuditBanner(transactions) {
@@ -4418,8 +4496,14 @@ function closeCashflowAnalysisModal() {
 
 async function renderCashflowAnalysisModal() {
     const transactions = await loadTransactions();
-    const { realMonthTxs, transfers, duplicates } = analyzeCashflowAnomalies(transactions);
+    const { realMonthTxs, transfers, duplicates, dismissedCount } = analyzeCashflowAnomalies(transactions);
     lastDetectedTransfers = transfers;
+
+    const restoreBtn = document.getElementById('btnRestoreDismissedAudit');
+    if (restoreBtn) {
+        restoreBtn.style.display = dismissedCount > 0 ? 'inline-flex' : 'none';
+        restoreBtn.innerHTML = `<i class="fa-solid fa-rotate-left"></i> Restaurar marcados como corretos (${dismissedCount})`;
+    }
 
     const periodEl = document.getElementById('cashflowModalPeriod');
     if (periodEl) periodEl.textContent = `${getMonthName(selectedMonth)} de ${selectedYear} — Entradas reais, saídas reais, transferências internas e duplicatas`;
@@ -4455,9 +4539,14 @@ async function renderCashflowAnalysisModal() {
                         <small>Saída (${formatDate(pair.outTx.data)}): "${esc(pair.outTx.descricao)}"</small>
                         <small>Entrada (${formatDate(pair.inTx.data)}): "${esc(pair.inTx.descricao)}"</small>
                     </div>
-                    <button type="button" class="btn btn-primary btn-sm" onclick="markPairAsInternalTransfer('${esc(pair.outTx.id)}', '${esc(pair.inTx.id)}')">
-                        <i class="fa-solid fa-right-left"></i> Marcar como Transf. Interna
-                    </button>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap; flex-shrink:0;">
+                        <button type="button" class="btn btn-outline btn-sm" style="color:var(--success); border-color:rgba(16,185,129,0.35);" onclick="dismissAuditItem('${esc(pair.auditKey)}')" title="Confirmar que estes lançamentos estão corretos">
+                            <i class="fa-solid fa-check"></i> Está correto
+                        </button>
+                        <button type="button" class="btn btn-primary btn-sm" onclick="markPairAsInternalTransfer('${esc(pair.outTx.id)}', '${esc(pair.inTx.id)}')">
+                            <i class="fa-solid fa-right-left"></i> É Transf. Interna
+                        </button>
+                    </div>
                 </div>
             `).join('');
         }
@@ -4473,7 +4562,12 @@ async function renderCashflowAnalysisModal() {
                 <div class="audit-item-card" style="flex-direction:column; align-items:stretch; gap:8px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                         <strong style="font-size:13px; color:var(--warning);"><i class="fa-solid fa-triangle-exclamation"></i> ${grp.items.length}x ${grp.tipo === 'receita' ? 'Entrada' : 'Saída'} de ${formatMoney(grp.valor)} em ${formatDate(grp.data)}</strong>
-                        <span class="tag">${grp.items.map(i => esc(i.conta || 'Manual')).join(' / ')}</span>
+                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                            <span class="tag">${grp.items.map(i => esc(i.conta || 'Manual')).join(' / ')}</span>
+                            <button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px; font-size:11px; color:var(--success); border-color:rgba(16,185,129,0.35);" onclick="dismissAuditItem('${esc(grp.auditKey)}')" title="Confirmar que estes lançamentos estão corretos e ignorar aviso">
+                                <i class="fa-solid fa-check"></i> Está correto
+                            </button>
+                        </div>
                     </div>
                     ${grp.items.map(item => `
                         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:8px 10px; border-radius:9px; background:var(--bg-input); border:1px solid var(--border-color);">
@@ -4582,9 +4676,12 @@ async function toggleTxInternalTransfer(txId, fromAuditModal = false) {
 
 function deleteDuplicateFromAudit(txId) {
     showConfirm('Excluir este lançamento duplicado permanentemente?', async () => {
+        const all = await fetchCollection('transactions');
+        const target = all.find(t => t.id === txId);
+        if (target?.pluggyTxId) rememberDeletedPluggyId(target.pluggyTxId);
         await removeDoc('transactions', txId);
-        invalidateAndRefreshCurrent();
         await renderCashflowAnalysisModal();
+        invalidateAndRefreshCurrent();
         showToast('Lançamento duplicado excluído!', 'success');
     });
 }
@@ -4615,7 +4712,13 @@ function deleteTransaction(id) {
         return;
     }
     showConfirm('Excluir esta transação permanentemente?', async () => {
+        const all = await fetchCollection('transactions');
+        const target = all.find(t => t.id === id);
+        if (target?.pluggyTxId) rememberDeletedPluggyId(target.pluggyTxId);
         await removeDoc('transactions', id);
+        if (document.getElementById('cashflowAnalysisModal')?.classList.contains('open')) {
+            await renderCashflowAnalysisModal();
+        }
         invalidateAndRefreshCurrent();
         showToast('Transação excluída.', 'info');
     });
@@ -4965,7 +5068,7 @@ function closeConfirmModal() {
     confirmCallback = null;
 }
 
-['bankModal', 'transactionModal', 'goalModal', 'goalDepositModal', 'budgetModal', 'investmentModal', 'debtModal', 'profileModal', 'confirmModal'].forEach(mId => {
+['bankModal', 'transactionModal', 'goalModal', 'goalDepositModal', 'budgetModal', 'investmentModal', 'debtModal', 'profileModal', 'cashflowAnalysisModal', 'confirmModal'].forEach(mId => {
     const el = document.getElementById(mId);
     if (el) {
         el.addEventListener('click', function (e) {
