@@ -4770,20 +4770,28 @@ function detectSubscriptionsAndInstallments(allTransactions) {
     const installments = [];
     const seenInst = new Set();
 
-    // 1. Detecta compras parceladas (ex.: "(2/6)", "3/10", "PARC 02/05")
+    // 1. Detecta SOMENTE compras parceladas reais (nunca confunde datas DD/MM em débitos como "06/12"!)
     const monthExpenses = getMonthTransactions(expenses);
     monthExpenses.forEach(t => {
-        const m = String(t.descricao || '').match(/(?:\(|parc(?:ela)?\.?\s*|\b)(\d{1,2})\s*\/\s*(\d{1,2})\)?/i);
-        if (!m) return;
-        const cur = parseInt(m[1], 10);
-        const tot = parseInt(m[2], 10);
+        const rawDesc = String(t.descricao || '');
+        const normDesc = normalizeStr(rawDesc);
+        // Débito em conta, PIX, boleto ou saque nunca é parcela de cartão
+        if (/debito|visa electron|elo debito|maestro|pix |pix$|boleto|saque|tarifa|fatura/.test(normDesc)) return;
+
+        // Exige padrão explícito de parcela: "PARC 06/06", "PARCELA 2/6" ou "(2/6)" (formato da Pluggy em cartão)
+        const explicitMatch = rawDesc.match(/parc(?:ela)?\.?\s*0?(\d{1,2})\s*\/\s*0?(\d{1,2})/i)
+            || (t.metodo === 'Cartão de Crédito' ? rawDesc.match(/\(0?(\d{1,2})\s*\/\s*0?(\d{1,2})\)/) : null);
+        if (!explicitMatch) return;
+
+        const cur = parseInt(explicitMatch[1], 10);
+        const tot = parseInt(explicitMatch[2], 10);
         if (cur >= 1 && tot >= 2 && cur <= tot && tot <= 36) {
-            const key = `${normalizeStr(t.descricao)}|${Number(t.valor).toFixed(2)}`;
+            const key = `${normDesc}|${Number(t.valor).toFixed(2)}`;
             if (seenInst.has(key)) return;
             seenInst.add(key);
             installments.push({
                 kind: 'parcela',
-                nome: t.descricao,
+                nome: rawDesc,
                 conta: t.conta || 'Cartão',
                 valor: parseFloat(t.valor) || 0,
                 atual: cur,
@@ -4793,10 +4801,13 @@ function detectSubscriptionsAndInstallments(allTransactions) {
         }
     });
 
-    // 2. Detecta assinaturas recorrentes (palavras conhecidas OU cobrança repetida em 2+ meses diferentes)
-    const subKeywords = /netflix|spotify|amazon prime|prime video|disney|hbo|max |globoplay|youtube|apple\.com|icloud|google one|chatgpt|openai|microsoft|adobe|canva|gympass|wellhub|smart fit|academia|vivo|claro|tim |oi fibra|internet|seguro|plano de saude|unimed|meli\+|clube|assinatura/;
+    // 2. Detecta assinaturas recorrentes (exclui pagamentos de fatura, transferências, débitos genéricos e parcelas)
+    const subKeywords = /netflix|spotify|amazon prime|prime video|disney|hbo|max |globoplay|youtube|apple\.com|icloud|google one|chatgpt|openai|microsoft|adobe|canva|gympass|wellhub|smart fit|academia|vivo|claro|tim |oi fibra|internet|seguro|plano de saude|unimed|meli\+|clube|assinatura|telefonia|telecom/;
+    const excludeFromSub = /pagamento de fatura|pagamento fatura|pgto fatura|pagto fatura|fatura cartao|fatura paga|quitacao|debito visa electron|compra no debito|saque|transferencia entre|parc\d|parc /;
     const merchantMonths = {};
     expenses.forEach(t => {
+        const normDesc = normalizeStr(t.descricao || '');
+        if (excludeFromSub.test(normDesc)) return;
         const pat = extractRulePattern(t.descricao);
         if (!pat || pat.length < 3) return;
         const ym = String(t.data || '').slice(0, 7);
@@ -4811,7 +4822,9 @@ function detectSubscriptionsAndInstallments(allTransactions) {
     Object.entries(merchantMonths).forEach(([pat, info]) => {
         const sample = info.sample;
         const avgVal = info.vals.reduce((a, b) => a + b, 0) / info.vals.length;
-        const isKnownSub = subKeywords.test(normalizeStr(sample.descricao));
+        const normSample = normalizeStr(sample.descricao || '');
+        if (excludeFromSub.test(normSample)) return;
+        const isKnownSub = subKeywords.test(normSample);
         const isMultiMonthSameVal = info.months.size >= 2 && info.vals.every(v => Math.abs(v - avgVal) <= Math.max(5, avgVal * 0.15));
         const isMarkedMonthly = sample.recorrencia === 'Mensal';
         if ((isKnownSub || isMultiMonthSameVal || isMarkedMonthly) && !usedSubNames.has(pat)) {
@@ -4887,7 +4900,7 @@ function toggleAiCopilot(forceOpen) {
         if (!aiChatInitialized) {
             aiChatInitialized = true;
             appendAiMessage(
-                'Olá! Sou o **Aureon Copilot** — seu assistente financeiro 100% gratuito e privado.\n\nToque em uma pergunta abaixo ou digite algo como *"posso gastar R$ 250 hoje?"* ou *"quanto gastei com alimentação?"*.',
+                'Olá! Sou o **Aureon Copilot** — seu assistente financeiro 100% gratuito e privado.\n\nToque em uma pergunta abaixo ou digite algo como "posso gastar R$ 250 hoje?" ou "quanto gastei com alimentação?".',
                 'bot'
             );
         }
@@ -4900,10 +4913,8 @@ function appendAiMessage(text, role = 'bot') {
     if (!wrap) return null;
     const div = document.createElement('div');
     div.className = `ai-msg ${role}`;
-    // Suporte simples e seguro a **negrito** e *itálico*
-    const safeHtml = esc(text)
-        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-        .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    // Só converte **negrito** explícito (evita que asteriscos * literais em nomes como "PPRO*MICROSOFT" ou "AIRBNB *HMJZD" quebrem a formatação!)
+    const safeHtml = esc(text).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
     div.innerHTML = safeHtml;
     wrap.appendChild(div);
     wrap.scrollTop = wrap.scrollHeight;
@@ -4985,12 +4996,19 @@ function answerWithLocalFinancialBrain(question, snap) {
         }
         const parts = [`🔁 **Radar de Assinaturas & Parcelas (${formatMoney(radar.monthlyTotal)}/mês):**`];
         if (radar.installments.length) {
-            parts.push('**Parcelas ativas:** ' + radar.installments.slice(0, 4).map(i => `${i.nome} (${formatMoney(i.valor)}, ${i.atual}/${i.total})`).join('; '));
+            parts.push('\n**Parcelas ativas:**');
+            radar.installments.slice(0, 5).forEach(i => {
+                const restTxt = i.restantes > 0 ? `faltam ${i.restantes}x` : 'última parcela';
+                parts.push(`• ${i.nome} — **${formatMoney(i.valor)}** (${i.atual}/${i.total} · ${restTxt})`);
+            });
         }
         if (radar.subscriptions.length) {
-            parts.push('**Assinaturas:** ' + radar.subscriptions.slice(0, 4).map(s => `${s.nome} (${formatMoney(s.valor)}/mês)`).join('; '));
+            parts.push('\n**Assinaturas & Fixos:**');
+            radar.subscriptions.slice(0, 6).forEach(s => {
+                parts.push(`• ${s.nome} — **${formatMoney(s.valor)}/mês**`);
+            });
         }
-        parts.push(`• Comprometido para o próximo mês: **${formatMoney(radar.nextMonthCommitted)}**.`);
+        parts.push(`\n📅 Comprometido para o próximo mês: **${formatMoney(radar.nextMonthCommitted)}**.`);
         return parts.join('\n');
     }
 
