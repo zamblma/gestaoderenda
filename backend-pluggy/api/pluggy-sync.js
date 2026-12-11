@@ -190,7 +190,15 @@ function isCardBillPaymentDescription(desc) {
     const n = normalizeText(desc);
     if (!n) return false;
     if (/estorno|reembolso|cashback|devolucao|cancelamento|credito de compra/.test(n)) return false;
-    return /pagamento de fatura|pagamento fatura|pgto fatura|pagto fatura|pagamento recebido|pagamento efetuado|inclusao de pagamento|fatura paga|quitacao fatura|pagamento cartao/.test(n);
+    return /pagamento de fatura|pagamento fatura|pgto fatura|pagto fatura|pagamento recebido|pagamento efetuado|inclusao de pagamento|fatura paga|quitacao fatura|pagamento cartao|pgto cartao|pagto cartao|deb aut fatura|debito automatico fatura|fatura cartao|fatura picpay|fatura nubank|fatura itau|fatura santander|fatura inter|fatura c6|fatura bradesco|fatura bb|pix fatura/.test(n);
+}
+
+function addOneMonthIso(isoDate) {
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
+    const [y, m, d] = isoDate.split('-').map(Number);
+    const maxDayNextMonth = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    const clampedDay = Math.min(d, maxDayNextMonth);
+    return new Date(Date.UTC(y, m, clampedDay)).toISOString().split('T')[0];
 }
 
 async function fetchLiveAccountBalance(accId, headers) {
@@ -349,11 +357,11 @@ export default async function handler(req, res) {
         const accData = await accRes.json();
         const accounts = Array.isArray(accData.results) ? accData.results : [];
 
-        // Janela de datas: de (hoje - days) até (hoje + 30 dias)
+        // Janela de datas: de (hoje - days) até (hoje + 60 dias para capturar parcelas pré-lançadas do ciclo aberto)
         const now = new Date();
         const todayIso = now.toISOString().split('T')[0];
         const fromDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-        const toDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+        const toDate = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
         const fromIso = fromDate.toISOString().split('T')[0];
         const toIso = toDate.toISOString().split('T')[0];
 
@@ -400,7 +408,9 @@ export default async function handler(req, res) {
                 }
 
                 const desc = buildTxDescription(tx);
-                const isBillPayment = isCreditCard && tipo === 'receita' && isCardBillPaymentDescription(desc);
+                const isCardSideBillPayment = isCreditCard && tipo === 'receita' && isCardBillPaymentDescription(desc);
+                const isBankSideBillPayment = !isCreditCard && tipo === 'despesa' && isCardBillPaymentDescription(desc);
+                const isBillPayment = isCardSideBillPayment || isBankSideBillPayment;
 
                 const { data: txDate, hora: txTime } = extractBrazilDateTime(tx.date);
                 if (txDate) {
@@ -425,8 +435,11 @@ export default async function handler(req, res) {
                     status: tx.status === 'PENDING' ? 'Pendente' : 'Confirmado',
                     pluggyCategory: tx.category || '',
                     ignorarNosTotais: isBillPayment,
+                    isBillPayment,
                     suggestedCategory: isBillPayment ? 'Transferência Interna' : '',
-                    billId: tx.creditCardMetadata?.billId || null
+                    billId: tx.creditCardMetadata?.billId || null,
+                    installmentNumber: tx.creditCardMetadata?.installmentNumber || null,
+                    totalInstallments: tx.creditCardMetadata?.totalInstallments || null
                 });
             }
 
@@ -435,11 +448,21 @@ export default async function handler(req, res) {
             let autoInvestBal = parseFloat(acc.bankData?.automaticallyInvestedBalance) || 0;
             let resolvedUpdatedAt = acc.updatedAt || null;
             let billSource = isCreditCard ? 'account_balance' : 'accounts_api';
-            let totalUsedCredit = isCreditCard ? Math.abs(parseFloat(acc.balance) || 0) : null;
-            let resolvedDueDate = acc.creditData?.balanceDueDate ?? null;
-            let resolvedCloseDate = acc.creditData?.balanceCloseDate ?? null;
+            const creditLimitNum = typeof acc.creditData?.creditLimit === 'number' ? acc.creditData.creditLimit : null;
+            const availLimitNum = typeof acc.creditData?.availableCreditLimit === 'number' ? acc.creditData.availableCreditLimit : null;
+            const rawCardBal = Math.abs(parseFloat(acc.balance) || 0);
+            const limitDiffUsed = (creditLimitNum !== null && availLimitNum !== null && creditLimitNum >= availLimitNum)
+                ? parseFloat((creditLimitNum - availLimitNum).toFixed(2))
+                : null;
+            let totalUsedCredit = isCreditCard ? (rawCardBal > 0 ? rawCardBal : (limitDiffUsed ?? 0)) : null;
+            let resolvedDueDate = acc.creditData?.balanceDueDate ? String(acc.creditData.balanceDueDate).split('T')[0] : null;
+            let resolvedCloseDate = acc.creditData?.balanceCloseDate ? String(acc.creditData.balanceCloseDate).split('T')[0] : null;
             let lastClosedBillAmount = null;
             let lastClosedBillDue = null;
+            let openCycleCharges = null;
+            let openCyclePaid = 0;
+            let unpostedInstallments = 0;
+            let billsSummary = [];
 
             if (!isCreditCard && liveBal && !isNaN(liveBal.balance)) {
                 resolvedBalance = liveBal.balance;
@@ -454,8 +477,16 @@ export default async function handler(req, res) {
                     .filter(b => b.dueDate && typeof b.totalAmount === 'number')
                     .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
 
+                billsSummary = validBills.slice(-3).map(b => ({
+                    id: b.id,
+                    dueDate: String(b.dueDate).split('T')[0],
+                    closeDate: b.billClosingDate ? String(b.billClosingDate).split('T')[0] : null,
+                    totalAmount: parseFloat(Math.abs(b.totalAmount).toFixed(2))
+                }));
+
                 const upcomingBill = validBills.find(b => String(b.dueDate).split('T')[0] >= todayIso && b.totalAmount > 0);
                 const pastBills = validBills.filter(b => String(b.dueDate).split('T')[0] < todayIso);
+                const closedBillIds = new Set(pastBills.map(b => b.id).filter(Boolean));
                 const latestPast = pastBills.length ? pastBills[pastBills.length - 1] : null;
 
                 if (latestPast) {
@@ -465,33 +496,51 @@ export default async function handler(req, res) {
 
                 if (upcomingBill) {
                     resolvedBalance = Math.abs(parseFloat(upcomingBill.totalAmount) || 0);
-                    resolvedDueDate = upcomingBill.dueDate;
-                    if (upcomingBill.billClosingDate) resolvedCloseDate = upcomingBill.billClosingDate;
+                    resolvedDueDate = String(upcomingBill.dueDate).split('T')[0];
+                    if (upcomingBill.billClosingDate) resolvedCloseDate = String(upcomingBill.billClosingDate).split('T')[0];
                     billSource = 'bills_upcoming';
+                    openCycleCharges = resolvedBalance;
                 } else {
-                    // Se o banco ainda não gerou objeto em /bills para o ciclo atual, calcula soma das compras em aberto
-                    // após o fechamento da última fatura fechada para comparar com acc.balance
+                    // Sem objeto futuro em /bills: calcula ciclo aberto usando billId != faturas fechadas OU data >= fechamento
                     const closeCutoff = latestPast?.billClosingDate
                         ? String(latestPast.billClosingDate).split('T')[0]
-                        : (resolvedCloseDate ? String(resolvedCloseDate).split('T')[0] : null);
-                    if (closeCutoff && closeCutoff <= todayIso) {
-                        const openTxs = allTransactions.filter(t =>
-                            t.accountId === acc.id &&
-                            !t.ignorarNosTotais &&
-                            (!t.billId || (latestPast && t.billId !== latestPast.id)) &&
-                            t.data > closeCutoff
-                        );
-                        if (openTxs.length > 0) {
-                            const openCycleSum = openTxs.reduce((s, t) => s + (t.tipo === 'despesa' ? t.valor : -t.valor), 0);
-                            if (openCycleSum > 0 && Math.abs(openCycleSum - Math.abs(resolvedBalance)) > 0.05) {
-                                // Quando acc.balance inclui parcelas futuras (> openCycleSum), usa o valor real do ciclo aberto!
-                                if (Math.abs(resolvedBalance) > openCycleSum * 1.05 || resolvedBalance === 0) {
-                                    resolvedBalance = parseFloat(openCycleSum.toFixed(2));
-                                    billSource = 'open_cycle_calc';
-                                }
+                        : (resolvedCloseDate || null);
+
+                    const cardTxs = allTransactions.filter(t => t.accountId === acc.id);
+                    const isInOpenCycle = (t) => {
+                        if (t.billId && closedBillIds.has(t.billId)) return false;
+                        // Se tem billId novo (não está nas faturas vencidas), pertence ao ciclo aberto independente da data!
+                        if (t.billId && !closedBillIds.has(t.billId)) return true;
+                        // Sem billId: considera compras no fechamento ou após (>= closeCutoff)
+                        if (closeCutoff && closeCutoff <= todayIso) return t.data >= closeCutoff;
+                        if (lastClosedBillDue) return t.data > lastClosedBillDue;
+                        return true;
+                    };
+
+                    const openTxs = cardTxs.filter(t => !t.isBillPayment && isInOpenCycle(t));
+                    const openPaidTxs = cardTxs.filter(t => t.isBillPayment && t.tipo === 'receita' && isInOpenCycle(t) && (!closeCutoff || t.data > closeCutoff));
+
+                    if (openTxs.length > 0) {
+                        const chargesSum = openTxs.reduce((s, t) => s + (t.tipo === 'despesa' ? t.valor : -t.valor), 0);
+                        const paidSum = openPaidTxs.reduce((s, t) => s + t.valor, 0);
+                        openCycleCharges = parseFloat(Math.max(0, chargesSum).toFixed(2));
+                        openCyclePaid = parseFloat(Math.max(0, paidSum).toFixed(2));
+                        const openCycleNet = parseFloat(Math.max(0, chargesSum - paidSum).toFixed(2));
+
+                        if (openCycleNet >= 0 && Math.abs(openCycleNet - Math.abs(resolvedBalance)) > 0.05) {
+                            if (Math.abs(resolvedBalance) > openCycleNet * 1.05 || resolvedBalance === 0) {
+                                resolvedBalance = openCycleNet;
+                                billSource = 'open_cycle_calc';
                             }
                         }
+                        // Se o vencimento registrado já passou, projeta o próximo vencimento (+1 mês) para a Fatura Aberta
+                        if (resolvedDueDate && resolvedDueDate < todayIso) {
+                            resolvedDueDate = addOneMonthIso(resolvedDueDate);
+                        }
                     }
+                }
+                if (totalUsedCredit !== null && resolvedBalance >= 0) {
+                    unpostedInstallments = parseFloat(Math.max(0, totalUsedCredit - resolvedBalance).toFixed(2));
                 }
             }
 
@@ -507,10 +556,14 @@ export default async function handler(req, res) {
                 billSource,
                 lastClosedBillAmount,
                 lastClosedBillDue,
+                openCycleCharges,
+                openCyclePaid,
+                unpostedInstallments,
+                billsSummary,
                 automaticallyInvestedBalance: autoInvestBal,
                 accountUpdatedAt: resolvedUpdatedAt,
-                creditLimit: acc.creditData?.creditLimit ?? null,
-                availableCreditLimit: acc.creditData?.availableCreditLimit ?? null,
+                creditLimit: creditLimitNum,
+                availableCreditLimit: availLimitNum,
                 balanceCloseDate: resolvedCloseDate,
                 balanceDueDate: resolvedDueDate
             });
@@ -524,6 +577,9 @@ export default async function handler(req, res) {
                 totalUsedCredit,
                 billSource,
                 billsCount: cardBills.length,
+                lastClosedBillAmount,
+                lastClosedBillDue,
+                unpostedInstallments,
                 automaticallyInvestedBalance: autoInvestBal,
                 accountUpdatedAt: resolvedUpdatedAt,
                 endpoint: usedEndpoint,

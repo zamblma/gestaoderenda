@@ -2004,15 +2004,24 @@ async function renderBancos() {
             : /atualiz|pendente|aguard/i.test(stText)
                 ? 'status-warning'
                 : 'status-success';
-        const balanceLabel = isCard ? 'Fatura Atual' : 'Saldo Sincronizado';
-        const totalUsedNote = (isCard && b.totalUsedCredit && Math.abs(b.totalUsedCredit - (parseFloat(b.saldo) || 0)) >= 0.5)
-            ? ` · Usado total: ${formatMoney(b.totalUsedCredit)}`
+        const showTotalCardMode = isCard && b.billDisplayMode === 'total' && typeof b.totalUsedCredit === 'number';
+        const displayedCardVal = showTotalCardMode ? b.totalUsedCredit : (parseFloat(b.saldo) || 0);
+        const balanceLabel = isCard
+            ? (showTotalCardMode ? 'Total Usado no Cartão' : (b.billSource === 'open_cycle_calc' ? 'Fatura Aberta' : 'Fatura Atual'))
+            : 'Saldo Sincronizado';
+        const otherBillNote = (isCard && typeof b.totalUsedCredit === 'number' && Math.abs(b.totalUsedCredit - (parseFloat(b.saldo) || 0)) >= 0.5)
+            ? (showTotalCardMode
+                ? ` · Fatura aberta: ${formatMoney(b.saldo)}`
+                : ` · Usado total: ${formatMoney(b.totalUsedCredit)}`)
+            : '';
+        const closedBillNote = (isCard && b.lastClosedBillAmount > 0 && b.lastClosedBillDue)
+            ? `<div style="font-size:10.5px; color:var(--text-sec); margin-top:2px;">Última fechada: ${formatMoney(b.lastClosedBillAmount)} (venc. ${formatDate(b.lastClosedBillDue)})</div>`
             : '';
         const availNote = (isCard && typeof b.availableCreditLimit === 'number')
             ? ` · Disp.: ${formatMoney(b.availableCreditLimit)}`
             : '';
         const cardExtra = (isCard && b.creditLimit)
-            ? `<div style="font-size:11px; color:var(--text-sec); margin-top:3px; line-height:1.4;">Limite: ${formatMoney(b.creditLimit)}${availNote}${b.balanceDueDate ? ' · Venc. ' + formatDate(b.balanceDueDate) : ''}${totalUsedNote}</div>`
+            ? `<div style="font-size:11px; color:var(--text-sec); margin-top:3px; line-height:1.4;">Limite: ${formatMoney(b.creditLimit)}${availNote}${b.balanceDueDate ? ' · Venc. ' + formatDate(b.balanceDueDate) : ''}${otherBillNote}</div>${closedBillNote}`
             : (!isCard && parseFloat(b.automaticallyInvestedBalance) > 0)
                 ? `<div style="font-size:11px; color:var(--success); margin-top:3px;">Aplicação automática: ${formatMoney(b.automaticallyInvestedBalance)}</div>`
                 : '';
@@ -2031,7 +2040,7 @@ async function renderBancos() {
             <div class="bank-card-balance">
                 <div>
                     <small>${balanceLabel}</small>
-                    <div class="val sensitive-val" style="${isCard ? 'color:var(--error);' : ''}">${formatMoney(b.saldo)}</div>
+                    <div class="val sensitive-val" style="${isCard ? 'color:var(--error);' : ''}">${formatMoney(displayedCardVal)}</div>
                     ${cardExtra}
                 </div>
                 <span class="tag"><i class="fa-solid fa-shield-halved" style="color:var(--accent);"></i> ${esc((b.metodo || 'Open Finance').split(' ')[0])}</span>
@@ -2042,6 +2051,7 @@ async function renderBancos() {
             </div>
             <div class="bank-card-actions">
                 <button class="btn btn-primary btn-sm" style="flex:1; justify-content:center;" onclick="syncBankAccount('${esc(b.id)}')"><i class="fa-solid fa-arrows-rotate"></i> Sincronizar API</button>
+                ${isCard ? `<button class="btn btn-outline btn-sm" onclick="openCardBillModal('${esc(b.id)}')" title="Raio-X da Fatura e filtros do cartão"><i class="fa-solid fa-file-invoice-dollar"></i></button>` : ''}
                 ${pluggyItemId ? `<button class="btn btn-outline btn-sm" onclick="reconnectPluggyBank('${esc(b.id)}')" title="Reautorizar / Forçar nova coleta pelo Pluggy Connect"><i class="fa-solid fa-plug-circle-bolt"></i></button>` : ''}
                 <button class="btn btn-outline btn-sm" onclick="openBankModal('${esc(b.id)}')" title="Configurar API / Editar"><i class="fa-solid fa-key"></i></button>
                 <button class="btn btn-outline btn-sm" style="color:var(--error);" onclick="deleteBankConnection('${esc(b.id)}')" title="Desconectar"><i class="fa-solid fa-link-slash"></i></button>
@@ -2430,6 +2440,15 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
                 creditLimit: acc.creditLimit ?? null,
                 availableCreditLimit: acc.availableCreditLimit ?? null,
                 totalUsedCredit: acc.totalUsedCredit ?? null,
+                billSource: acc.billSource || null,
+                lastClosedBillAmount: acc.lastClosedBillAmount ?? null,
+                lastClosedBillDue: acc.lastClosedBillDue || null,
+                openCycleCharges: acc.openCycleCharges ?? null,
+                openCyclePaid: acc.openCyclePaid ?? 0,
+                unpostedInstallments: acc.unpostedInstallments ?? 0,
+                billsSummary: Array.isArray(acc.billsSummary) ? acc.billsSummary : [],
+                billDisplayMode: matchBank?.billDisplayMode || 'open',
+                balanceCloseDate: acc.balanceCloseDate ? String(acc.balanceCloseDate).split('T')[0] : null,
                 balanceDueDate: acc.balanceDueDate ? String(acc.balanceDueDate).split('T')[0] : null,
                 apiKey: itemId,
                 pluggyItemId: itemId,
@@ -2460,11 +2479,22 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
             if (tipo === 'receita' && isLikelyDebitDescription(safeDesc)) tipo = 'despesa';
 
             if (tx.pluggyTxId && existingPluggyIds.has(tx.pluggyTxId)) {
-                // Preenche automaticamente o horário (hora) em lançamentos já salvos que ainda não tinham hora
+                // Preenche automaticamente hora, metadados de cartão e limpeza de pagamentos de fatura em lançamentos já salvos
                 const prevDoc = existingByPluggyId.get(tx.pluggyTxId);
-                const cleanHora = normalizeTimeHHMM(tx.hora);
-                if (prevDoc && prevDoc.id && !prevDoc.hora && cleanHora) {
-                    upsertDoc('transactions', { id: prevDoc.id, hora: cleanHora }).catch(() => {});
+                if (prevDoc && prevDoc.id) {
+                    const patch = {};
+                    const cleanHora = normalizeTimeHHMM(tx.hora);
+                    if (!prevDoc.hora && cleanHora) patch.hora = cleanHora;
+                    if (!prevDoc.pluggyAccountId && tx.accountId) patch.pluggyAccountId = tx.accountId;
+                    if (!prevDoc.pluggyAccountType && tx.accountType) patch.pluggyAccountType = tx.accountType;
+                    if (tx.billId && prevDoc.billId !== tx.billId) patch.billId = tx.billId;
+                    if (tx.isBillPayment && !prevDoc.ignorarNosTotais && !prevDoc.userEditedIgnore) {
+                        patch.ignorarNosTotais = true;
+                        patch.categoria = 'Transferência Interna';
+                    }
+                    if (Object.keys(patch).length > 0) {
+                        upsertDoc('transactions', { id: prevDoc.id, ...patch }).catch(() => {});
+                    }
                 }
                 skipped++;
                 continue;
@@ -2499,7 +2529,10 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
                     status: finalStatus,
                     ignorarNosTotais: isAutoIgnored,
                     source: 'Pluggy Open Finance',
-                    pluggyTxId: tx.pluggyTxId || ''
+                    pluggyTxId: tx.pluggyTxId || '',
+                    pluggyAccountId: tx.accountId || '',
+                    pluggyAccountType: tx.accountType || '',
+                    billId: tx.billId || ''
                 });
                 imported++;
             } catch (saveErr) {
@@ -3547,11 +3580,30 @@ async function renderDespesas() {
     document.getElementById('kpiDespesaPendenteVal').textContent = formatMoney(pendingSum);
     document.getElementById('kpiDespesaPendenteTrend').textContent = `${monthPending.length} contas pendentes`;
 
+    // Popula seletor de bancos das despesas do mês preservando a escolha atual
+    const bankFilterEl = document.getElementById('expenseBankFilter');
+    const prevBankVal = bankFilterEl ? bankFilterEl.value : 'todos';
+    if (bankFilterEl) {
+        const uniqueBanks = [...new Set(monthExpenses.map(t => t.conta || 'Manual'))].sort();
+        bankFilterEl.innerHTML = '<option value="todos">Todos os bancos</option>' +
+            uniqueBanks.map(bn => `<option value="${esc(bn)}">${esc(bn)}</option>`).join('');
+        bankFilterEl.value = uniqueBanks.includes(prevBankVal) ? prevBankVal : 'todos';
+    }
+
     const catFilter = document.getElementById('expenseCategoryFilter')?.value || 'todas';
     const stFilter = document.getElementById('expenseStatusFilter')?.value || 'todos';
+    const srcFilter = document.getElementById('expenseSourceFilter')?.value || 'todas';
+    const bankFilter = bankFilterEl?.value || 'todos';
     const filtered = monthExpenses.filter(t => {
         if (catFilter !== 'todas' && t.categoria !== catFilter) return false;
         if (stFilter !== 'todos' && (t.status || 'Confirmado') !== stFilter) return false;
+        if (bankFilter !== 'todos' && (t.conta || 'Manual') !== bankFilter) return false;
+        const isCardTx = t.pluggyAccountType === 'CREDIT' || /cartao|cartão/i.test(t.metodo || '');
+        const isTr = isInternalTransfer(t);
+        if (srcFilter === 'cartao' && !isCardTx) return false;
+        if (srcFilter === 'conta' && isCardTx) return false;
+        if (srcFilter === 'contabilizados' && isTr) return false;
+        if (srcFilter === 'ignorados' && !isTr) return false;
         return true;
     });
 
@@ -3559,6 +3611,7 @@ async function renderDespesas() {
     tbody.innerHTML = '';
     filtered.forEach(t => {
         const isTransfer = isInternalTransfer(t);
+        const isCardTx = t.pluggyAccountType === 'CREDIT' || /cartao|cartão/i.test(t.metodo || '');
         const st = t.status || 'Confirmado';
         const stClass = isTransfer ? 'status-info' : (st === 'Confirmado' ? 'status-success' : 'status-warning');
         const recTag = t.recorrencia === 'Mensal' ? ' · Mensal' : '';
@@ -3573,12 +3626,13 @@ async function renderDespesas() {
         tr.innerHTML = `
             <td class="tx-desc-cell">
                 <div class="tx-row-head">
-                    <span class="tx-icon-pill ${isTransfer ? 'transfer' : 'expense'}"><i class="fa-solid fa-${isTransfer ? 'right-left' : 'arrow-trend-down'}"></i></span>
+                    <span class="tx-icon-pill ${isTransfer ? 'transfer' : 'expense'}"><i class="fa-solid fa-${isTransfer ? 'right-left' : (isCardTx ? 'credit-card' : 'arrow-trend-down')}"></i></span>
                     <div style="min-width:0; flex:1;">
                         <div class="tx-desc-title" title="${esc(t.descricao)}">${esc(t.descricao)}</div>
                         <div class="tx-submeta">
                             ${t.conta ? getBankLogoHTML(t.conta, '', 'xs') : ''}
-                            ${isTransfer ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10px;">⇄ Transf. Interna</span>' : ''}
+                            ${isTransfer ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10px;">⇄ Transf. / Fatura</span>' : ''}
+                            ${isCardTx && !isTransfer ? '<span class="tag" style="padding:1px 6px; font-size:10px; background:rgba(167,139,250,0.16); color:#C4B5FD;">💳 Cartão</span>' : ''}
                             <span>${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}${recTag}</span>
                         </div>
                     </div>
@@ -4624,9 +4678,13 @@ async function saveTransaction() {
         status,
         tipo,
         ignorarNosTotais,
+        userEditedIgnore: true,
         source: (id && editingTxOriginalMeta?.source) ? editingTxOriginalMeta.source : 'Manual'
     };
     if (id && editingTxOriginalMeta?.pluggyTxId) payload.pluggyTxId = editingTxOriginalMeta.pluggyTxId;
+    if (id && editingTxOriginalMeta?.pluggyAccountId) payload.pluggyAccountId = editingTxOriginalMeta.pluggyAccountId;
+    if (id && editingTxOriginalMeta?.pluggyAccountType) payload.pluggyAccountType = editingTxOriginalMeta.pluggyAccountType;
+    if (id && editingTxOriginalMeta?.billId) payload.billId = editingTxOriginalMeta.billId;
     if (parentRecurringId) payload.parentRecurringId = parentRecurringId;
     if (id) payload.id = id;
 
@@ -5550,6 +5608,183 @@ async function handleAiChatSubmit(e) {
     appendAiMessage(replyText, 'bot', replyActions);
 }
 
+/* ---------- RAIO-X DA FATURA DO CARTÃO DE CRÉDITO ---------- */
+let currentCardBillBankId = null;
+
+async function openCardBillModal(bankId) {
+    currentCardBillBankId = bankId;
+    const modal = document.getElementById('cardBillModal');
+    if (modal) modal.classList.add('open');
+    await renderCardBillModal(bankId);
+}
+
+function closeCardBillModal() {
+    const modal = document.getElementById('cardBillModal');
+    if (modal) modal.classList.remove('open');
+    currentCardBillBankId = null;
+}
+
+async function setCardBillDisplayMode(bankId, mode) {
+    await upsertDoc('banks', { id: bankId, billDisplayMode: mode === 'total' ? 'total' : 'open' });
+    invalidateAndRefreshCurrent();
+    await renderCardBillModal(bankId);
+    showToast(
+        mode === 'total'
+            ? 'Card atualizado para exibir o Total Usado no Limite do Cartão.'
+            : 'Card atualizado para exibir a Fatura Aberta (ciclo atual).',
+        'success'
+    );
+}
+
+async function toggleTxIgnoreFromCardBill(txId, bankId) {
+    const txs = await loadTransactions();
+    const tx = txs.find(t => t.id === txId);
+    if (!tx) return;
+    const currentlyIgnored = isInternalTransfer(tx);
+    const nextIgnored = !currentlyIgnored;
+    const restoredCat = (tx.categoria === 'Transferência Interna') ? 'Cartão' : (tx.categoria || 'Cartão');
+    await upsertDoc('transactions', {
+        id: tx.id,
+        ignorarNosTotais: nextIgnored,
+        userEditedIgnore: true,
+        categoria: nextIgnored ? 'Transferência Interna' : restoredCat
+    });
+    invalidateAndRefreshCurrent();
+    await renderCardBillModal(bankId);
+    showToast(
+        nextIgnored
+            ? 'Lançamento marcado como Ignorado (não soma nas despesas do mês).'
+            : 'Lançamento incluído novamente nas despesas do mês.',
+        'info'
+    );
+}
+
+async function renderCardBillModal(bankId) {
+    const [banks, allTxs] = await Promise.all([loadBanks(), loadTransactions()]);
+    const bank = banks.find(b => b.id === bankId);
+    if (!bank) return;
+
+    const bankName = resolveBankName(bank.instituicao, bank.agenciaConta);
+    const titleEl = document.getElementById('cardBillModalTitle');
+    const subEl = document.getElementById('cardBillModalSubtitle');
+    const kpiEl = document.getElementById('cardBillSummaryKpis');
+    const expEl = document.getElementById('cardBillExplainBox');
+    const toggleEl = document.getElementById('cardBillModeToggleWrap');
+    const histEl = document.getElementById('cardBillHistoryBox');
+    const countEl = document.getElementById('cardBillTxCountLabel');
+    const listEl = document.getElementById('cardBillTxList');
+
+    if (titleEl) {
+        titleEl.innerHTML = `<i class="fa-solid fa-file-invoice-dollar" style="color:var(--accent); margin-right:8px;"></i>Raio-X · ${esc(bankName)}`;
+    }
+    if (subEl) {
+        subEl.textContent = `${bank.agenciaConta || 'Cartão de Crédito'} · Limite: ${formatMoney(bank.creditLimit || 0)} · Disponível: ${formatMoney(bank.availableCreditLimit ?? 0)}`;
+    }
+
+    const openBillVal = parseFloat(bank.saldo) || 0;
+    const totalUsedVal = typeof bank.totalUsedCredit === 'number' ? bank.totalUsedCredit : openBillVal;
+    const diffVal = Math.max(0, totalUsedVal - openBillVal);
+    const closedVal = parseFloat(bank.lastClosedBillAmount) || 0;
+    const mode = bank.billDisplayMode === 'total' ? 'total' : 'open';
+
+    if (kpiEl) {
+        kpiEl.innerHTML = `
+            <div class="card" style="padding:12px;">
+                <small style="color:var(--text-sec); font-size:11px;">Fatura Aberta ${bank.balanceDueDate ? `(venc. ${formatDate(bank.balanceDueDate)})` : ''}</small>
+                <div class="sensitive-val" style="font-size:20px; font-weight:700; color:var(--error); margin-top:4px;">${formatMoney(openBillVal)}</div>
+            </div>
+            <div class="card" style="padding:12px;">
+                <small style="color:var(--text-sec); font-size:11px;">Limite Usado Total (c/ parcelas)</small>
+                <div class="sensitive-val" style="font-size:20px; font-weight:700; color:var(--warning); margin-top:4px;">${formatMoney(totalUsedVal)}</div>
+            </div>
+            <div class="card" style="padding:12px;">
+                <small style="color:var(--text-sec); font-size:11px;">Última Fatura Fechada ${bank.lastClosedBillDue ? `(${formatDate(bank.lastClosedBillDue)})` : ''}</small>
+                <div class="sensitive-val" style="font-size:20px; font-weight:700; color:var(--text-pri); margin-top:4px;">${closedVal > 0 ? formatMoney(closedVal) : '—'}</div>
+            </div>
+        `;
+    }
+
+    if (expEl) {
+        if (diffVal >= 0.5) {
+            expEl.innerHTML = `
+                <i class="fa-solid fa-circle-info" style="color:var(--accent); margin-right:6px;"></i>
+                <strong>Por que Fatura Aberta (${formatMoney(openBillVal)}) e Limite Usado Total (${formatMoney(totalUsedVal)}) são diferentes?</strong><br>
+                A diferença de <strong>${formatMoney(diffVal)}</strong> corresponde a <strong>parcelas futuras</strong>, compras em processamento ou valores de fatura fechada ainda não compensados no limite pelo banco. O valor de <strong>${formatMoney(openBillVal)}</strong> soma apenas os lançamentos já faturados no ciclo aberto atual.
+            `;
+        } else {
+            expEl.innerHTML = `
+                <i class="fa-solid fa-circle-check" style="color:var(--success); margin-right:6px;"></i>
+                <strong>Fatura sincronizada com o limite utilizado (${formatMoney(openBillVal)}).</strong> Todos os lançamentos contabilizados e ignorados deste cartão estão listados abaixo para conferência.
+            `;
+        }
+    }
+
+    if (toggleEl) {
+        toggleEl.innerHTML = `
+            <button type="button" class="btn btn-sm ${mode === 'open' ? 'btn-primary' : 'btn-outline'}" onclick="setCardBillDisplayMode('${esc(bank.id)}', 'open')">Ciclo Aberto (${formatMoney(openBillVal)})</button>
+            <button type="button" class="btn btn-sm ${mode === 'total' ? 'btn-primary' : 'btn-outline'}" onclick="setCardBillDisplayMode('${esc(bank.id)}', 'total')">Total Usado (${formatMoney(totalUsedVal)})</button>
+        `;
+    }
+
+    if (histEl) {
+        const summary = Array.isArray(bank.billsSummary) ? bank.billsSummary : [];
+        if (summary.length) {
+            histEl.innerHTML = `
+                <div style="font-size:11.5px; color:var(--text-sec); margin-bottom:6px; font-weight:600;">Últimas faturas reportadas pelo banco (Open Finance):</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    ${summary.map(s => `<span class="tag" style="padding:5px 10px; font-size:11.5px;">Venc. <strong>${formatDate(s.dueDate)}</strong>: ${formatMoney(s.totalAmount)}</span>`).join('')}
+                </div>
+            `;
+        } else {
+            histEl.innerHTML = '';
+        }
+    }
+
+    // Filtra lançamentos deste cartão (por pluggyAccountId ou por nome do banco + método Cartão)
+    const bankNorm = normalizeStr(bankName);
+    const cardTxs = allTxs
+        .filter(t => !t.virtual && (
+            (bank.pluggyAccountId && t.pluggyAccountId === bank.pluggyAccountId) ||
+            (normalizeStr(t.conta || '') === bankNorm && (t.pluggyAccountType === 'CREDIT' || /cartao|cartão/i.test(t.metodo || '')))
+        ))
+        .sort(compareTxDateTimeDesc);
+
+    if (countEl) {
+        const activeCount = cardTxs.filter(t => !isInternalTransfer(t)).length;
+        const ignoredCount = cardTxs.length - activeCount;
+        countEl.textContent = `${activeCount} contabilizado(s) · ${ignoredCount} ignorado(s)`;
+    }
+
+    if (listEl) {
+        if (!cardTxs.length) {
+            listEl.innerHTML = '<p style="color:var(--text-sec); font-size:13px; text-align:center; padding:18px;">Nenhum lançamento individual encontrado para este cartão. Clique em "Sincronizar API" para atualizar.</p>';
+        } else {
+            listEl.innerHTML = cardTxs.slice(0, 60).map(t => {
+                const ignored = isInternalTransfer(t);
+                const isCredit = t.tipo === 'receita';
+                return `
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 4px; border-bottom:1px solid var(--border); opacity:${ignored ? '0.62' : '1'};">
+                        <div style="min-width:0; flex:1;">
+                            <div style="font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${esc(t.descricao)}">${esc(t.descricao)}</div>
+                            <div style="font-size:11px; color:var(--text-sec); margin-top:2px;">
+                                ${formatDate(t.data)}${t.hora ? ' · ' + esc(t.hora) : ''} · ${esc(ignored ? 'Ignorado (Pag. Fatura / Transf.)' : (t.categoria || 'Cartão'))}
+                            </div>
+                        </div>
+                        <div style="text-align:right; flex-shrink:0;">
+                            <div class="sensitive-val" style="font-size:13px; font-weight:700; color:${ignored ? 'var(--text-sec)' : (isCredit ? 'var(--success)' : 'var(--error)')};">
+                                ${isCredit ? '+ ' : '- '}${formatMoney(t.valor)}
+                            </div>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px; font-size:11px; flex-shrink:0;" onclick="toggleTxIgnoreFromCardBill('${esc(t.id)}', '${esc(bank.id)}')">
+                            ${ignored ? 'Incluir' : 'Ignorar'}
+                        </button>
+                    </div>
+                `;
+            }).join('');
+        }
+    }
+}
+
 /* ---------- ANALISADOR DE ENTRADAS, SAÍDAS, TRANSFERÊNCIAS E DUPLICATAS ---------- */
 let lastDetectedTransfers = [];
 
@@ -6322,7 +6557,7 @@ function closeConfirmModal() {
     confirmCallback = null;
 }
 
-['bankModal', 'transactionModal', 'goalModal', 'goalDepositModal', 'budgetModal', 'investmentModal', 'debtModal', 'profileModal', 'cashflowAnalysisModal', 'confirmModal'].forEach(mId => {
+['bankModal', 'transactionModal', 'goalModal', 'goalDepositModal', 'budgetModal', 'investmentModal', 'debtModal', 'profileModal', 'cashflowAnalysisModal', 'cardBillModal', 'confirmModal'].forEach(mId => {
     const el = document.getElementById(mId);
     if (el) {
         el.addEventListener('click', function (e) {
