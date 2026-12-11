@@ -1993,6 +1993,7 @@ async function renderBancos() {
             upsertDoc('banks', { id: b.id, instituicao: bankDisplayName }).catch(() => {});
         }
         const syncTime = b.lastSync ? new Date(b.lastSync).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Nunca';
+        const checkedTime = b.lastCheckedAt ? new Date(b.lastCheckedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
         const card = document.createElement('div');
         card.className = 'bank-card';
         const isCard = b.tipoConta === 'Cartão de Crédito' || b.pluggyAccountType === 'CREDIT';
@@ -2037,7 +2038,7 @@ async function renderBancos() {
             </div>
             <div class="bank-card-meta">
                 <span>Método: <strong>${esc(b.metodo || 'Open Finance')}</strong></span>
-                <span>Sync: ${esc(syncTime)}</span>
+                <span title="${checkedTime ? `Última coleta no banco: ${syncTime} · Verificado pelo app às ${checkedTime}` : `Última coleta no banco: ${syncTime}`}">Banco: ${esc(syncTime)}${checkedTime ? ` · App: ${esc(checkedTime)}` : ''}</span>
             </div>
             <div class="bank-card-actions">
                 <button class="btn btn-primary btn-sm" style="flex:1; justify-content:center;" onclick="syncBankAccount('${esc(b.id)}')"><i class="fa-solid fa-arrows-rotate"></i> Sincronizar API</button>
@@ -2224,7 +2225,12 @@ function loadApiGatewayConfigUI() {
         if (document.getElementById('apiBaseUrl')) document.getElementById('apiBaseUrl').value = savedUrl;
         if (document.getElementById('apiClientId')) document.getElementById('apiClientId').value = saved.clientId || '';
         if (document.getElementById('apiClientSecret')) document.getElementById('apiClientSecret').value = sessionApiSecret || '';
-        if (document.getElementById('apiWebhookUrl')) document.getElementById('apiWebhookUrl').value = saved.webhookUrl || `${defaultProxy}/api/webhooks/open-finance`;
+        if (document.getElementById('apiWebhookUrl')) {
+            const rawWh = saved.webhookUrl || '';
+            document.getElementById('apiWebhookUrl').value = (!rawWh || rawWh.includes('aureon.app'))
+                ? `${defaultProxy}/api/webhooks/open-finance`
+                : rawWh;
+        }
     } else if (document.getElementById('apiBaseUrl')) {
         document.getElementById('apiBaseUrl').value = defaultProxy;
     }
@@ -2378,8 +2384,15 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
             throw new Error(data.error || `HTTP ${res.status}`);
         }
 
-        const needsReconnect = data.refreshStatus === 'needs_reconnect' || ['LOGIN_ERROR', 'OUTDATED', 'WAITING_USER_INPUT'].includes(data.status);
+        const isItemHealthy = data.status === 'UPDATED' && (!data.executionStatus || ['SUCCESS', 'PARTIAL_SUCCESS'].includes(data.executionStatus));
+        const needsReconnect = !isItemHealthy && (
+            data.refreshStatus === 'needs_reconnect' ||
+            ['LOGIN_ERROR', 'OUTDATED', 'WAITING_USER_INPUT'].includes(data.status)
+        );
         const cardStatusLabel = needsReconnect ? 'Reautorizar' : (data.updating ? 'Atualizando' : 'Conectada');
+        if (forceRefresh && (data.refreshStatus === 'triggered' || data.refreshStatus === 'cooldown')) {
+            recordPluggyRefreshTime(itemId, Date.now());
+        }
 
         const existingBanks = await loadBanks();
         const existingTxs = await fetchCollection('transactions');
@@ -2424,7 +2437,8 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
                 pluggyAccountType: acc.type,
                 autoSync: true,
                 status: cardStatusLabel,
-                lastSync: acc.accountUpdatedAt || data.lastUpdatedAt || new Date().toISOString()
+                lastSync: acc.accountUpdatedAt || data.lastUpdatedAt || new Date().toISOString(),
+                lastCheckedAt: new Date().toISOString()
             };
             if (matchBank) bankPayload.id = matchBank.id;
             await upsertDoc('banks', bankPayload);
@@ -2560,11 +2574,11 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
         if (data.updating && retryCount < 4) {
             setTimeout(() => syncPluggyItem(itemId, false, false, retryCount + 1), 10000);
         }
-        return { imported, skipped, accounts: accounts.length };
+        return { imported, skipped, accounts: accounts.length, institution: data.institution, ok: true, needsReconnect, refreshStatus: data.refreshStatus };
     } catch (err) {
         appendApiLog(`Erro ao sincronizar Pluggy (${itemId}): ${err.message}`, 'err');
         if (!silent) showToast('Erro na sincronização Pluggy: ' + err.message, 'error');
-        return { imported: 0, skipped: 0, accounts: 0 };
+        return { imported: 0, skipped: 0, accounts: 0, ok: false, error: err.message };
     }
 }
 
@@ -2752,12 +2766,31 @@ async function syncAllBanks() {
     const proxyBase = getPluggyProxyBaseUrl();
     const pluggyItems = [...new Set(banks.map(b => b.pluggyItemId || (/^[0-9a-f-]{32,}$/i.test(b.apiKey || '') ? b.apiKey : '')).filter(Boolean))];
     if (proxyBase && pluggyItems.length) {
+        appendApiLog(`Iniciando sincronização de ${pluggyItems.length} instituição(ões) conectada(s) na Pluggy...`, 'info');
+        showToast(`Sincronizando ${pluggyItems.length} banco(s) na Pluggy...`, 'info');
         let totalImported = 0;
-        for (const itemId of pluggyItems) {
+        let okCount = 0;
+        const failedList = [];
+        const reconnectList = [];
+        for (let i = 0; i < pluggyItems.length; i++) {
+            const itemId = pluggyItems[i];
+            const bankSample = banks.find(b => b.pluggyItemId === itemId || b.apiKey === itemId);
+            const label = bankSample ? resolveBankName(bankSample.instituicao, bankSample.agenciaConta) : itemId.slice(0, 8);
+            appendApiLog(`[${i + 1}/${pluggyItems.length}] Sincronizando ${label}...`, 'info');
             const res = await syncPluggyItem(itemId, true, true);
-            totalImported += res.imported;
+            totalImported += res.imported || 0;
+            if (res.ok) {
+                okCount++;
+                if (res.needsReconnect) reconnectList.push(res.institution || label);
+            } else {
+                failedList.push(label);
+            }
         }
-        showToast(`Sincronização Pluggy concluída! ${totalImported} novo(s) lançamento(s) importado(s).`, 'success');
+        const summaryParts = [`${okCount}/${pluggyItems.length} banco(s) sincronizado(s)`, `${totalImported} novo(s) lançamento(s)`];
+        if (reconnectList.length) summaryParts.push(`reautorizar: ${reconnectList.join(', ')}`);
+        if (failedList.length) summaryParts.push(`falha: ${failedList.join(', ')}`);
+        appendApiLog(`Resumo Sincronizar Todas: ${summaryParts.join(' · ')}`, failedList.length ? 'warn' : 'ok');
+        showToast(summaryParts.join(' · '), failedList.length || reconnectList.length ? 'warning' : 'success');
         return;
     }
 

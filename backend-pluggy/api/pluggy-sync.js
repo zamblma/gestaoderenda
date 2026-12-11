@@ -310,8 +310,12 @@ export default async function handler(req, res) {
                     refreshStatus = 'cooldown';
                     refreshMessage = patchBody?.message || 'Limite de 1 coleta manual por hora da Pluggy atingido.';
                 } else if (patchRes.status === 400) {
-                    refreshStatus = 'needs_reconnect';
-                    refreshMessage = patchBody?.message || 'Conexão requer atualização/reautorização pelo widget Pluggy.';
+                    const msg400 = String(patchBody?.message || '');
+                    const isRealAuthIssue = /login|consent|expir|reauth|invalid|credential|mfa|revok/i.test(msg400);
+                    refreshStatus = isRealAuthIssue ? 'needs_reconnect' : 'auto_managed';
+                    refreshMessage = msg400 || (isRealAuthIssue
+                        ? 'Conexão requer reautorização pelo widget Pluggy.'
+                        : 'Banco Open Finance gerencia a atualização automaticamente (ou use o ícone 🔌 para forçar via widget).');
                 } else {
                     refreshStatus = `http_${patchRes.status}`;
                     refreshMessage = patchBody?.message || `HTTP ${patchRes.status}`;
@@ -324,10 +328,10 @@ export default async function handler(req, res) {
 
         // 1. Dados da instituição (Item)
         let itemData = null;
-        const maxChecks = refreshStatus === 'triggered' ? 4 : 1;
+        const maxChecks = refreshStatus === 'triggered' ? 2 : 1;
         for (let attempt = 0; attempt < maxChecks; attempt++) {
             if (refreshStatus === 'triggered' || attempt > 0) {
-                await new Promise(r => setTimeout(r, 1500));
+                await new Promise(r => setTimeout(r, 1200));
             }
             const itemRes = await fetch(`https://api.pluggy.ai/items/${encodeURIComponent(itemId)}`, { headers });
             itemData = await itemRes.json();
