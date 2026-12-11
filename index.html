@@ -681,6 +681,17 @@
                             <span style="font-size:12px; color:var(--text-muted);" id="statementStatusLabel">Nenhum arquivo carregado</span>
                         </div>
 
+                        <div id="csvCleanupBar" class="security-notice" style="display:none; margin-top:14px; margin-bottom:0; background:rgba(244,63,94,0.08); border-color:rgba(244,63,94,0.28); flex-direction:column; gap:10px;">
+                            <div style="display:flex; align-items:flex-start; gap:10px;">
+                                <i class="fa-solid fa-broom" style="color:var(--error); margin-top:2px;"></i>
+                                <div>
+                                    <strong style="color:var(--text-main); display:block; margin-bottom:2px;">Limpar dados antigos importados via CSV/OFX</strong>
+                                    <span id="csvCleanupSummary" style="color:var(--text-sec);">—</span>
+                                </div>
+                            </div>
+                            <div id="csvCleanupActions" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+                        </div>
+
                         <div id="statementPreviewWrap" style="display:none; margin-top:16px;">
                             <div class="statement-options-bar">
                                 <label class="check-pill">
@@ -2157,6 +2168,6 @@
 <!-- TOAST CONTAINER -->
 <div class="toast-container" id="toastContainer"></div>
 
-<script src="js/app.js?v=13"></script>
+<script src="js/app.js?v=14"></script>
 </body>
 </html>

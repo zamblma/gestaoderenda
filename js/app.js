@@ -2059,6 +2059,91 @@ async function renderBancos() {
     loadApiGatewayConfigUI();
     initStatementDropzone();
     updatePluggyAutoSyncUI();
+    renderCsvCleanupBar(transactions);
+}
+
+function isCsvImportedTx(t) {
+    if (!t || t.virtual) return false;
+    if (t.pluggyTxId || t.source === 'Pluggy Open Finance') return false;
+    return t.source === 'Importação OFX/CSV' || t.metodo === 'Extrato OFX/CSV';
+}
+
+function renderCsvCleanupBar(transactions) {
+    const bar = document.getElementById('csvCleanupBar');
+    const summaryEl = document.getElementById('csvCleanupSummary');
+    const actionsEl = document.getElementById('csvCleanupActions');
+    if (!bar || !summaryEl || !actionsEl) return;
+
+    const csvTxs = (transactions || []).filter(isCsvImportedTx);
+    if (!csvTxs.length) {
+        bar.style.display = 'none';
+        return;
+    }
+
+    const byBank = {};
+    csvTxs.forEach(t => {
+        const b = t.conta || 'Sem banco';
+        byBank[b] = (byBank[b] || 0) + 1;
+    });
+    const bankEntries = Object.entries(byBank).sort((a, b) => b[1] - a[1]);
+    const detailTxt = bankEntries.map(([b, c]) => `${b}: ${c}`).join(' · ');
+
+    summaryEl.textContent = `Você tem ${csvTxs.length} lançamento(s) importado(s) via CSV/OFX (${detailTxt}). Apagar esses dados não afeta lançamentos da Pluggy nem manuais — e ressincroniza o Pluggy logo em seguida.`;
+    let btnsHtml = bankEntries.map(([bankName, count]) =>
+        `<button type="button" class="btn btn-outline btn-sm" style="color:var(--error); border-color:rgba(244,63,94,0.38);" onclick="purgeCsvImportedTransactions('${esc(bankName)}')"><i class="fa-solid fa-trash-can"></i> Apagar CSV de ${esc(bankName)} (${count})</button>`
+    ).join('');
+    if (bankEntries.length > 1) {
+        btnsHtml += `<button type="button" class="btn btn-outline btn-sm" style="color:var(--error); border-color:rgba(244,63,94,0.38);" onclick="purgeCsvImportedTransactions('')"><i class="fa-solid fa-broom"></i> Apagar todos CSV/OFX (${csvTxs.length})</button>`;
+    }
+    actionsEl.innerHTML = btnsHtml;
+    bar.style.display = 'flex';
+}
+
+async function purgeCsvImportedTransactions(bankFilter = '') {
+    const raw = await fetchCollection('transactions');
+    const targets = raw.filter(t => isCsvImportedTx(t) && (!bankFilter || (t.conta || 'Sem banco') === bankFilter));
+    if (!targets.length) {
+        showToast('Nenhum lançamento CSV/OFX encontrado para remover.', 'info');
+        return;
+    }
+
+    const label = bankFilter ? `do banco "${bankFilter}"` : 'de todos os bancos';
+    showConfirm(
+        `Apagar permanentemente ${targets.length} lançamento(s) importado(s) via CSV/OFX ${label}? Seus dados do Pluggy e lançamentos manuais NÃO serão apagados, e vamos sincronizar o Pluggy automaticamente logo depois.`,
+        async () => {
+            try {
+                if (shouldUseLocalOnly()) {
+                    const targetIds = new Set(targets.map(t => t.id));
+                    const ds = getLocalDataset();
+                    ds.transactions = (ds.transactions || []).filter(t => !targetIds.has(t.id));
+                    saveLocalDataset(ds);
+                } else {
+                    const colRef = getUserRef().collection('transactions');
+                    for (let i = 0; i < targets.length; i += 400) {
+                        const batch = db.batch();
+                        targets.slice(i, i + 400).forEach(t => batch.delete(colRef.doc(t.id)));
+                        await batch.commit();
+                    }
+                }
+                appendApiLog(`Limpeza concluída: ${targets.length} lançamento(s) CSV/OFX ${label} removido(s). Ressincronizando Pluggy...`, 'ok');
+                invalidateAndRefreshCurrent();
+                showToast(`${targets.length} lançamento(s) CSV removido(s)! Atualizando extrato via Pluggy...`, 'success');
+
+                // Ressincroniza automaticamente contas Pluggy para preencher o histórico limpo sem duplicatas!
+                const banks = await loadBanks();
+                const pluggyItems = [...new Set(banks
+                    .filter(b => !bankFilter || resolveBankName(b.instituicao, b.agenciaConta) === resolveBankName(bankFilter))
+                    .map(b => b.pluggyItemId || (/^[0-9a-f-]{32,}$/i.test(b.apiKey || '') ? b.apiKey : ''))
+                    .filter(Boolean))];
+                for (const itemId of pluggyItems) {
+                    await syncPluggyItem(itemId, false, false, 0);
+                }
+            } catch (err) {
+                appendApiLog(`Erro ao limpar CSV/OFX: ${err.message}`, 'err');
+                showToast('Erro ao limpar lançamentos CSV: ' + err.message, 'error');
+            }
+        }
+    );
 }
 
 function appendApiLog(msg, level = 'info') {
