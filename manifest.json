@@ -1,0 +1,20 @@
+{
+  "name": "Aureon — Gestão Inteligente de Gastos",
+  "short_name": "Aureon",
+  "description": "Controle mensal de gastos, Open Finance automático, análise de fluxo e assistente financeiro inteligente.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#050811",
+  "theme_color": "#050811",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

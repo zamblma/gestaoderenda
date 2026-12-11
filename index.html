@@ -5,10 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="referrer" content="no-referrer">
     <meta name="theme-color" content="#050811">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Aureon">
     <title>Aureon | Gestão Inteligente de Renda &amp; Patrimônio</title>
 
+    <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="shortcut icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="apple-touch-icon" href="favicon.svg">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21,7 +27,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=9">
+    <link rel="stylesheet" href="css/style.css?v=10">
 </head>
 <body class="app-locked" data-experience="simple">
 
@@ -372,6 +378,47 @@
                         </div>
                         <div class="kpi-value sensitive-val" id="kpiEconomiaVal">R$ 0,00</div>
                         <div class="kpi-trend" id="kpiEconomiaTrend">—</div>
+                    </div>
+                </div>
+
+                <!-- Termômetro Diário ("Quanto posso gastar hoje?") + Insights + Radar de Assinaturas -->
+                <div class="grid-60-40" id="smartInsightsGrid">
+                    <div class="card safe-spend-card" id="safeToSpendCard">
+                        <div class="safe-spend-head">
+                            <div>
+                                <div class="safe-spend-eyebrow"><i class="fa-solid fa-gauge-high"></i> ORÇAMENTO DIÁRIO INTELIGENTE</div>
+                                <h2 style="margin:2px 0 0;">Quanto posso gastar por dia?</h2>
+                            </div>
+                            <div class="safe-goal-pills" id="safeGoalPills" title="Meta de quanto deseja guardar da renda do mês">
+                                <button type="button" class="safe-goal-pill" data-pct="0" onclick="setSavingsTargetPct(0)">0%</button>
+                                <button type="button" class="safe-goal-pill" data-pct="10" onclick="setSavingsTargetPct(10)">10%</button>
+                                <button type="button" class="safe-goal-pill active" data-pct="20" onclick="setSavingsTargetPct(20)">20%</button>
+                            </div>
+                        </div>
+
+                        <div class="safe-spend-hero">
+                            <div>
+                                <div class="safe-spend-value sensitive-val" id="safeDailyVal">R$ 0,00</div>
+                                <div class="safe-spend-sub" id="safeDailySub">Calculando ritmo do mês...</div>
+                            </div>
+                            <div class="safe-spend-proj">
+                                <span>Projeção fim do mês</span>
+                                <strong class="sensitive-val" id="safeMonthProjection">R$ 0,00</strong>
+                            </div>
+                        </div>
+
+                        <div class="insights-pills-list" id="proactiveInsightsList"></div>
+                    </div>
+
+                    <div class="card recurring-radar-card" id="recurringRadarCard">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:10px;">
+                            <div>
+                                <h2 style="margin-bottom:2px;"><i class="fa-solid fa-radar" style="color:var(--purple); margin-right:7px;"></i>Radar: Assinaturas &amp; Parcelas</h2>
+                                <p class="subtitle">Gastos recorrentes e compras parceladas detectadas automaticamente.</p>
+                            </div>
+                            <span class="status-badge status-info" id="radarMonthlyBadge">R$ 0/mês</span>
+                        </div>
+                        <div class="radar-list" id="recurringRadarList"></div>
                     </div>
                 </div>
 
@@ -1682,9 +1729,14 @@
             </div>
         </div>
 
-        <label class="check-pill" style="margin-bottom:12px; width:100%; border-radius:10px; padding:8px 12px;">
+        <label class="check-pill" style="margin-bottom:8px; width:100%; border-radius:10px; padding:8px 12px;">
             <input type="checkbox" id="tIgnoreTotals" onchange="onTransactionIgnoreTotalsChange()">
             <span><strong>Transferência entre minhas contas</strong> (ex.: Itaú → Santander · não somar como receita nem despesa)</span>
+        </label>
+
+        <label class="check-pill" style="margin-bottom:12px; width:100%; border-radius:10px; padding:8px 12px;">
+            <input type="checkbox" id="tRememberCategoryRule">
+            <span><strong>Lembrar esta categoria</strong> sempre para lançamentos parecidos (aplica nos antigos e futuros)</span>
         </label>
 
         <button type="button" class="more-options-toggle" id="txMoreOptionsBtn" onclick="toggleTxAdvancedFields()">
@@ -1821,9 +1873,14 @@
             </select>
         </div>
 
-        <label class="check-pill" style="margin-bottom:12px; width:100%; border-radius:10px; padding:8px 12px;">
+        <label class="check-pill" style="margin-bottom:8px; width:100%; border-radius:10px; padding:8px 12px;">
             <input type="checkbox" id="tIgnoreTotals" onchange="onTransactionIgnoreTotalsChange()">
             <span><strong>Transferência entre minhas contas</strong> (ex.: Itaú → Santander · não somar como receita nem despesa)</span>
+        </label>
+
+        <label class="check-pill" style="margin-bottom:12px; width:100%; border-radius:10px; padding:8px 12px;">
+            <input type="checkbox" id="tRememberCategoryRule">
+            <span><strong>Lembrar esta categoria</strong> sempre para lançamentos parecidos (aplica nos antigos e futuros)</span>
         </label>
         <div class="form-group"><label>Limite Mensal (R$)</label><input type="number" class="form-control" id="budgetLimite" placeholder="1500"></div>
         <div style="display: flex; gap: 12px; margin-top: 8px;">
@@ -2165,9 +2222,44 @@
     </div>
 </div>
 
+<!-- AUREON COPILOT (ASSISTENTE FINANCEIRO GRATUITO ESTILO PIERRE) -->
+<button type="button" class="ai-fab-btn" id="aiFabBtn" onclick="toggleAiCopilot()" title="Pergunte ao Aureon Copilot (100% gratuito)">
+    <i class="fa-solid fa-wand-magic-sparkles"></i>
+    <span class="ai-fab-label">Assistente</span>
+</button>
+
+<div class="ai-chat-drawer" id="aiChatDrawer" role="dialog" aria-label="Aureon Copilot">
+    <div class="ai-chat-header">
+        <div class="ai-chat-title">
+            <div class="ai-chat-avatar"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+            <div>
+                <strong>Aureon Copilot</strong>
+                <span id="aiModeLabel">100% gratuito · Análise local privada</span>
+            </div>
+        </div>
+        <button type="button" class="action-btn" onclick="toggleAiCopilot(false)" title="Fechar"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+
+    <div class="ai-chat-messages" id="aiChatMessages"></div>
+
+    <div class="ai-chat-chips" id="aiChatChips">
+        <button type="button" class="ai-chip" onclick="askAiSuggestion('Quanto posso gastar por dia?')">Quanto posso gastar/dia?</button>
+        <button type="button" class="ai-chip" onclick="askAiSuggestion('Onde gastei mais este mês?')">Maiores gastos</button>
+        <button type="button" class="ai-chip" onclick="askAiSuggestion('Comparar com mês passado')">vs. Mês passado</button>
+        <button type="button" class="ai-chip" onclick="askAiSuggestion('Quais assinaturas e parcelas eu tenho?')">Assinaturas &amp; Parcelas</button>
+        <button type="button" class="ai-chip" onclick="askAiSuggestion('Como estão minhas contas e faturas?')">Contas &amp; Faturas</button>
+        <button type="button" class="ai-chip" onclick="askAiSuggestion('Posso gastar R$ 200 hoje?')">Posso gastar R$ 200?</button>
+    </div>
+
+    <form class="ai-chat-input-bar" onsubmit="handleAiChatSubmit(event)">
+        <input type="text" id="aiChatInput" placeholder="Pergunte ex.: quanto gastei no PIX ou iFood?" autocomplete="off">
+        <button type="submit" class="btn btn-primary btn-sm" aria-label="Enviar"><i class="fa-solid fa-paper-plane"></i></button>
+    </form>
+</div>
+
 <!-- TOAST CONTAINER -->
 <div class="toast-container" id="toastContainer"></div>
 
-<script src="js/app.js?v=14"></script>
+<script src="js/app.js?v=15"></script>
 </body>
 </html>
