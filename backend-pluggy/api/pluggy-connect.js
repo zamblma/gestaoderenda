@@ -5,12 +5,28 @@
 //   ALLOWED_ORIGIN (opcional, padrão: https://zamblma.github.io)
 
 function setCors(req, res) {
-    const allowed = (process.env.ALLOWED_ORIGIN || 'https://zamblma.github.io').trim().replace(/\/+$/, '');
+    const allowedList = String(process.env.ALLOWED_ORIGIN || 'https://zamblma.github.io')
+        .split(',')
+        .map(s => s.trim().replace(/\/+$/, ''))
+        .filter(Boolean);
     const origin = (req.headers.origin || '').trim().replace(/\/+$/, '');
-    if (origin === allowed || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
+    const host = (req.headers.host || '').trim();
+    const sameOriginHttps = host ? `https://${host}` : '';
+
+    if (
+        origin && (
+            origin === sameOriginHttps ||
+            allowedList.includes(origin) ||
+            origin === 'https://zamblma.github.io' ||
+            origin.startsWith('http://localhost:') ||
+            origin.startsWith('http://127.0.0.1:')
+        )
+    ) {
         res.setHeader('Access-Control-Allow-Origin', origin);
+    } else if (sameOriginHttps && !origin) {
+        res.setHeader('Access-Control-Allow-Origin', sameOriginHttps);
     } else {
-        res.setHeader('Access-Control-Allow-Origin', allowed);
+        res.setHeader('Access-Control-Allow-Origin', allowedList[0] || sameOriginHttps || 'https://zamblma.github.io');
     }
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');

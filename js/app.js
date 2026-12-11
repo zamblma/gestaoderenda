@@ -2000,13 +2000,23 @@ function clearApiConsole() {
     if (el) el.innerHTML = '';
 }
 
+function getDefaultPluggyProxyUrl() {
+    const host = (window.location.hostname || '').toLowerCase();
+    // Quando hospedado na Vercel ou domínio próprio (fora do GitHub Pages/local), usa o mesmo domínio (zero CORS!)
+    if (host && host !== 'localhost' && host !== '127.0.0.1' && !host.endsWith('github.io') && window.location.protocol.startsWith('http')) {
+        return window.location.origin;
+    }
+    return 'https://gestaoderenda-backend-pluggy.vercel.app';
+}
+
 function onProviderChange() {
     const p = document.getElementById('apiProviderSelect')?.value;
     const baseInput = document.getElementById('apiBaseUrl');
     if (!baseInput) return;
+    const defaultProxy = getDefaultPluggyProxyUrl();
     const urls = {
-        custom_proxy: 'https://gestaoderenda-backend-pluggy.vercel.app',
-        pluggy: 'https://gestaoderenda-backend-pluggy.vercel.app',
+        custom_proxy: defaultProxy,
+        pluggy: defaultProxy,
         belvo: 'https://api.belvo.com/api',
         openfinance_br: 'https://data.directory.openbankingbrasil.org.br/participants',
         itau: 'https://secure.api.itau/pix_recebimentos/v2',
@@ -2035,16 +2045,22 @@ function onProviderChange() {
 function loadApiGatewayConfigUI() {
     const key = 'aureon_api_gateway_' + currentProfileId;
     const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    const defaultProxy = getDefaultPluggyProxyUrl();
+    const isSameOriginVercel = defaultProxy === window.location.origin;
     if (saved) {
         const prov = saved.provider === 'sandbox' ? 'custom_proxy' : (saved.provider || 'custom_proxy');
         if (document.getElementById('apiProviderSelect')) document.getElementById('apiProviderSelect').value = prov;
-        const savedUrl = (saved.baseUrl && !saved.baseUrl.includes('seu-projeto.vercel.app') && !saved.baseUrl.includes('api.pluggy.ai'))
-            ? saved.baseUrl
-            : 'https://gestaoderenda-backend-pluggy.vercel.app';
+        const shouldResetToDefault = !saved.baseUrl ||
+            saved.baseUrl.includes('seu-projeto.vercel.app') ||
+            saved.baseUrl.includes('api.pluggy.ai') ||
+            (isSameOriginVercel && saved.baseUrl.includes('gestaoderenda-backend-pluggy.vercel.app'));
+        const savedUrl = shouldResetToDefault ? defaultProxy : saved.baseUrl;
         if (document.getElementById('apiBaseUrl')) document.getElementById('apiBaseUrl').value = savedUrl;
         if (document.getElementById('apiClientId')) document.getElementById('apiClientId').value = saved.clientId || '';
         if (document.getElementById('apiClientSecret')) document.getElementById('apiClientSecret').value = sessionApiSecret || '';
-        if (document.getElementById('apiWebhookUrl')) document.getElementById('apiWebhookUrl').value = saved.webhookUrl || 'https://aureon.app/api/webhooks/open-finance';
+        if (document.getElementById('apiWebhookUrl')) document.getElementById('apiWebhookUrl').value = saved.webhookUrl || `${defaultProxy}/api/webhooks/open-finance`;
+    } else if (document.getElementById('apiBaseUrl')) {
+        document.getElementById('apiBaseUrl').value = defaultProxy;
     }
     const consoleEl = document.getElementById('apiConsoleLog');
     if (consoleEl && !consoleEl.children.length) {
@@ -2097,11 +2113,18 @@ function loadPluggySdk() {
 }
 
 function getPluggyProxyBaseUrl() {
+    const defaultProxy = getDefaultPluggyProxyUrl();
+    const isSameOriginVercel = defaultProxy === window.location.origin;
     const inputVal = document.getElementById('apiBaseUrl')?.value?.trim();
     const saved = JSON.parse(localStorage.getItem('aureon_api_gateway_' + currentProfileId) || 'null');
-    let raw = inputVal || saved?.baseUrl || 'https://gestaoderenda-backend-pluggy.vercel.app';
-    if (!raw || raw.includes('seu-projeto.vercel.app') || raw.includes('api.pluggy.ai')) {
-        raw = 'https://gestaoderenda-backend-pluggy.vercel.app';
+    let raw = inputVal || saved?.baseUrl || defaultProxy;
+    if (
+        !raw ||
+        raw.includes('seu-projeto.vercel.app') ||
+        raw.includes('api.pluggy.ai') ||
+        (isSameOriginVercel && raw.includes('gestaoderenda-backend-pluggy.vercel.app'))
+    ) {
+        raw = defaultProxy;
     }
     raw = raw.replace(/\/api\/pluggy-(auth|connect|sync)\/?$/i, '').replace(/\/+$/, '');
     return /^https?:\/\//i.test(raw) ? raw : '';
