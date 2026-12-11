@@ -57,24 +57,26 @@ async function callGemini(apiKey, systemText, history, question) {
         { role: 'user', parts: [{ text: question }] }
     ];
 
-    const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
+    const isVertexExpress = apiKey.startsWith('AQ.');
+    const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite'];
     let lastErr = '';
     for (const model of models) {
+        const endpoint = isVertexExpress
+            ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
+            : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
         try {
-            const res = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        systemInstruction: { parts: [{ text: systemText }] },
-                        contents,
-                        generationConfig: { temperature: 0.45, maxOutputTokens: 700 }
-                    })
-                }
-            );
+            const res = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    systemInstruction: { role: 'system', parts: [{ text: systemText }] },
+                    contents,
+                    generationConfig: { temperature: 0.45, maxOutputTokens: 700 }
+                })
+            });
             if (!res.ok) {
-                lastErr = `${model}:HTTP_${res.status}`;
+                const errTxt = await res.text().catch(() => '');
+                lastErr = `${model}:HTTP_${res.status}:${errTxt.slice(0, 120)}`;
                 continue;
             }
             const data = await res.json();
