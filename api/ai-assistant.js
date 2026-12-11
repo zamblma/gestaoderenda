@@ -48,11 +48,10 @@ function buildSystemPrompt(context) {
     ].join('\n');
 }
 
+let cachedWorkingStudioModel = null;
+
 async function callGeminiEndpoint({ label, url, apiKey, model, systemText, contents, useSystemRole }) {
-    const generationConfig = { temperature: 0.45, maxOutputTokens: 900 };
-    if (model.startsWith('gemini-2.5')) {
-        generationConfig.thinkingConfig = { thinkingBudget: 0 };
-    }
+    const generationConfig = { temperature: 0.45, maxOutputTokens: 1200 };
     const systemInstruction = useSystemRole
         ? { role: 'system', parts: [{ text: systemText }] }
         : { parts: [{ text: systemText }] };
@@ -68,14 +67,52 @@ async function callGeminiEndpoint({ label, url, apiKey, model, systemText, conte
     });
     if (!res.ok) {
         const errTxt = await res.text().catch(() => '');
-        const cleanMsg = errTxt.replace(/\s+/g, ' ').slice(0, 140);
+        const cleanMsg = errTxt.replace(/\s+/g, ' ').slice(0, 160);
         return { ok: false, status: res.status, error: `${label}/${model}:HTTP_${res.status}:${cleanMsg}` };
     }
     const data = await res.json();
     const parts = data?.candidates?.[0]?.content?.parts || [];
-    const reply = parts.map(p => p?.text || '').join('').trim();
+    // Ignora partes marcadas como thought (pensamento interno de modelos recentes)
+    const reply = parts.filter(p => !p?.thought && p?.text).map(p => p.text).join('').trim()
+        || parts.map(p => p?.text || '').join('').trim();
     if (reply) return { ok: true, provider: 'gemini', model, reply };
     return { ok: false, status: 200, error: `${label}/${model}:empty_reply` };
+}
+
+async function discoverStudioModels(apiKey) {
+    try {
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+            headers: { 'x-goog-api-key': apiKey },
+            signal: AbortSignal.timeout(6000)
+        });
+        if (!res.ok) return [];
+        const data = await res.json();
+        const models = Array.isArray(data?.models) ? data.models : [];
+        const candidates = models
+            .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+            .map(m => String(m.name || '').replace(/^models\//, ''))
+            .filter(name =>
+                /^gemini-/i.test(name) &&
+                !/embedding|imagen|veo|tts|audio|live|robotics|computer-use|deep-research|vision|aqa|image|exp-image/i.test(name) &&
+                !/^gemini-(1\.0|1\.5|2\.0|2\.5)-/i.test(name)
+            );
+
+        // Prioriza modelos Flash/Lite mais recentes (rápidos e com maior cota gratuita)
+        const score = (name) => {
+            const verMatch = name.match(/^gemini-(\d+(?:\.\d+)?)/i);
+            const ver = verMatch ? parseFloat(verMatch[1]) : 0;
+            let s = ver * 100;
+            if (/flash-lite/i.test(name)) s += 40;
+            else if (/flash/i.test(name)) s += 35;
+            else if (/pro/i.test(name)) s += 10;
+            if (/latest/i.test(name)) s += 20;
+            if (/preview/i.test(name)) s -= 5;
+            return s;
+        };
+        return candidates.sort((a, b) => score(b) - score(a));
+    } catch {
+        return [];
+    }
 }
 
 async function callGemini(apiKey, systemText, history, question) {
@@ -88,10 +125,19 @@ async function callGemini(apiKey, systemText, history, question) {
     ];
 
     const errors = [];
+    const tried = new Set();
 
-    // 1) Tenta primeiro a Gemini Developer API (Google AI Studio — aceita chaves AIza... e novas chaves AQ.* via header x-goog-api-key)
-    const studioModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
-    for (const model of studioModels) {
+    // 1) Tenta aliases oficiais evergreen do Google AI Studio (+ último modelo que funcionou no cache)
+    const fastCandidates = [
+        cachedWorkingStudioModel,
+        'gemini-flash-latest',
+        'gemini-flash-lite-latest'
+    ].filter(Boolean);
+
+    let studioAuthBlocked = false;
+    for (const model of fastCandidates) {
+        if (tried.has(model)) continue;
+        tried.add(model);
         try {
             const r = await callGeminiEndpoint({
                 label: 'aistudio',
@@ -102,19 +148,51 @@ async function callGemini(apiKey, systemText, history, question) {
                 contents,
                 useSystemRole: false
             });
-            if (r.ok) return r;
+            if (r.ok) {
+                cachedWorkingStudioModel = model;
+                return r;
+            }
             errors.push(r.error);
-            // Se a chave foi rejeitada por autenticação/permissão no endpoint, pula direto para o próximo host
-            if (r.status === 401 || r.status === 403) break;
+            if (r.status === 401 || r.status === 403) {
+                studioAuthBlocked = true;
+                break;
+            }
         } catch (err) {
             errors.push(`aistudio/${model}:${err.message}`);
         }
     }
 
-    // 2) Se for chave AQ.* (Google Cloud / Vertex Express) e o AI Studio rejeitou, tenta aiplatform.googleapis.com
-    if (apiKey.startsWith('AQ.')) {
-        const vertexModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-        for (const model of vertexModels) {
+    // 2) Auto-descoberta dos modelos ativos nesta conta do Google AI Studio (à prova de futuras aposentações!)
+    if (!studioAuthBlocked) {
+        const discovered = await discoverStudioModels(apiKey);
+        for (const model of discovered.slice(0, 4)) {
+            if (tried.has(model)) continue;
+            tried.add(model);
+            try {
+                const r = await callGeminiEndpoint({
+                    label: 'aistudio-auto',
+                    url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+                    apiKey,
+                    model,
+                    systemText,
+                    contents,
+                    useSystemRole: false
+                });
+                if (r.ok) {
+                    cachedWorkingStudioModel = model;
+                    return r;
+                }
+                errors.push(r.error);
+                if (r.status === 401 || r.status === 403) break;
+            } catch (err) {
+                errors.push(`aistudio-auto/${model}:${err.message}`);
+            }
+        }
+    }
+
+    // 3) Fallback Vertex Express somente se a chave AQ.* tiver sido bloqueada no AI Studio
+    if (studioAuthBlocked && apiKey.startsWith('AQ.')) {
+        for (const model of ['gemini-flash-latest', 'gemini-2.5-flash']) {
             try {
                 const r = await callGeminiEndpoint({
                     label: 'vertex',
