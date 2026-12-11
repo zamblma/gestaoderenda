@@ -65,7 +65,7 @@ service cloud.firestore {
           && validString(request.resource.data.nome, 80)
           && (!('tipo' in request.resource.data) || validString(request.resource.data.tipo, 40))
           && request.resource.data.keys().size() <= 10;
-        allow delete: if isAllowedUser(userId) && profileId != 'default';
+        allow delete: if isAllowedUser(userId);
 
         // Coleções financeiras do perfil
         match /{colName}/{docId} {

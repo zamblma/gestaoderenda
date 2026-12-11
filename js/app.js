@@ -59,6 +59,11 @@ let userPrefs = JSON.parse(
 );
 if (typeof userPrefs.autoLockMinutes === 'undefined') userPrefs.autoLockMinutes = 15;
 if (!userPrefs.experienceMode) userPrefs.experienceMode = 'simple';
+if (typeof userPrefs.pluggyAutoSyncHourly === 'undefined') userPrefs.pluggyAutoSyncHourly = true;
+
+function isInternalTransfer(t) {
+    return !!(t && (t.ignorarNosTotais === true || t.categoria === 'Transferência Interna'));
+}
 
 const BANK_BRANDS = {
     // Digitais & Carteiras
@@ -1221,8 +1226,9 @@ async function criarPerfilPadrao(explicitUid) {
     if (!uid) return;
     const ref = db.collection('users').doc(uid).collection('profiles');
     const snap = await ref.get();
-    if (snap.empty) {
-        await ref.doc('default').set({ nome: 'Pessoal', tipo: 'Pessoal', createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    const activeDocs = snap.docs.filter(d => !d.data()?.archived);
+    if (activeDocs.length === 0) {
+        await ref.doc('default').set({ nome: 'Pessoal', tipo: 'Pessoal', archived: false, createdAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
     }
     currentProfileId = 'default';
     localStorage.setItem('aureonProfileId', 'default');
@@ -1235,12 +1241,12 @@ async function loadProfiles() {
             await criarPerfilPadrao();
             raw = localStorage.getItem('aureon_local_profiles');
         }
-        profiles = JSON.parse(raw || '[{"id":"default","nome":"Pessoal","tipo":"Pessoal"}]');
+        profiles = JSON.parse(raw || '[{"id":"default","nome":"Pessoal","tipo":"Pessoal"}]').filter(p => !p.archived);
     } else {
         try {
             const ref = db.collection('users').doc(currentUser.uid).collection('profiles');
             const snap = await ref.get();
-            profiles = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            profiles = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !p.archived);
             if (profiles.length === 0) {
                 await criarPerfilPadrao(currentUser.uid);
                 return loadProfiles();
@@ -1272,8 +1278,7 @@ function renderProfileUI() {
     }
     const sbDelBtn = document.getElementById('btnSidebarDeleteProfile');
     if (sbDelBtn) {
-        const canDeleteCurrent = currentProfileId !== 'default' && profiles.length > 1;
-        sbDelBtn.style.display = canDeleteCurrent ? 'inline-flex' : 'none';
+        sbDelBtn.style.display = profiles.length > 1 ? 'inline-flex' : 'none';
     }
 
     const list = document.getElementById('profileList');
@@ -1283,14 +1288,14 @@ function renderProfileUI() {
     profiles.forEach(p => {
         const dotColor = colors[p.tipo] || 'var(--text-sec)';
         const isActive = p.id === currentProfileId;
-        const canDelete = p.id !== 'default' && profiles.length > 1;
+        const canDelete = profiles.length > 1;
         const div = document.createElement('div');
         div.className = 'profile-dropdown-item' + (isActive ? ' active' : '');
         div.innerHTML = `
             <span class="profile-dot" style="background:${dotColor};"></span>
             <div class="profile-item-info">
                 <span class="profile-item-name">${esc(p.nome)}</span>
-                <span class="profile-item-type">${esc(p.tipo || 'Pessoal')}${p.id === 'default' ? ' · Principal' : ''}</span>
+                <span class="profile-item-type">${esc(p.tipo || 'Pessoal')}${isActive ? ' · Ativo' : ''}</span>
             </div>
             <div class="profile-item-actions">
                 <button type="button" class="action-btn" onclick="event.stopPropagation(); openProfileModal('${esc(p.id)}')" title="Editar perfil"><i class="fa-solid fa-pen-to-square"></i></button>
@@ -1666,7 +1671,7 @@ async function renderDashboard() {
     const netWorth = bankTotal + invTotal - debtTotal;
 
     const monthTxs = getMonthTransactions(transactions);
-    const monthConfirmed = monthTxs.filter(t => (t.status || 'Confirmado') === 'Confirmado');
+    const monthConfirmed = monthTxs.filter(t => (t.status || 'Confirmado') === 'Confirmado' && !isInternalTransfer(t));
     const totalIncome = monthConfirmed.filter(t => t.tipo === 'receita').reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
     const totalExpense = monthConfirmed.filter(t => t.tipo === 'despesa').reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
     const cashGen = totalIncome - totalExpense;
@@ -1674,6 +1679,7 @@ async function renderDashboard() {
 
     updateGettingStartedChecklist(transactions, budgets, goals);
     renderRule503020(monthConfirmed, totalIncome, totalExpense);
+    updateDashboardAuditBanner(transactions);
 
     const activeIncome = monthConfirmed.filter(t => t.tipo === 'receita' && !isPassiveIncome(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
     const passiveTxIncome = monthConfirmed.filter(t => t.tipo === 'receita' && isPassiveIncome(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
@@ -1761,25 +1767,39 @@ async function renderDashboard() {
                 </tr>
             `;
         } else {
-            transactions.slice(0, 10).forEach(t => {
+            transactions.slice(0, 12).forEach(t => {
                 const isIncome = t.tipo === 'receita';
+                const isTransfer = isInternalTransfer(t);
                 const st = t.status || 'Confirmado';
-                const stClass = st === 'Confirmado' ? 'status-success' : 'status-warning';
+                const stClass = isTransfer ? 'status-info' : (st === 'Confirmado' ? 'status-success' : 'status-warning');
                 const row = document.createElement('tr');
+                if (isTransfer) row.className = 'tx-row-transfer';
                 row.style.cursor = 'pointer';
                 row.title = 'Clique para editar valor, tipo ou categoria';
                 row.onclick = (e) => {
                     if (e.target.closest('button')) return;
                     editTransaction(t.id);
                 };
+                const iconHtml = isTransfer
+                    ? '<i class="fa-solid fa-right-left" style="color:var(--accent); margin-right:8px;"></i>'
+                    : `<i class="fa-solid fa-${isIncome ? 'arrow-trend-up' : 'arrow-trend-down'}" style="color:${isIncome ? 'var(--success)' : 'var(--error)'}; margin-right:8px;"></i>`;
+                const valColor = isTransfer ? 'var(--text-sec)' : (isIncome ? 'var(--success)' : 'var(--error)');
+                const valPrefix = isTransfer ? '⇄ ' : (isIncome ? '+ ' : '- ');
                 row.innerHTML = `
-                    <td><i class="fa-solid fa-${isIncome ? 'arrow-trend-up' : 'arrow-trend-down'}" style="color:${isIncome ? 'var(--success)' : 'var(--error)'}; margin-right:8px;"></i>${esc(t.descricao)}</td>
-                    <td><span class="tag">${esc(t.categoria)}</span></td>
+                    <td>
+                        <div style="font-weight:600; color:var(--text-main);">${iconHtml}${esc(t.descricao)}</div>
+                        <div class="tx-submeta">
+                            <span>${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}</span>
+                            ${isTransfer ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10px;">Não soma nos totais</span>' : ''}
+                        </div>
+                    </td>
+                    <td><span class="tag ${isTransfer ? 'tag-transfer' : ''}">${esc(isTransfer ? 'Transferência Interna' : (t.categoria || 'Outros'))}</span></td>
                     <td class="advanced-only"><span style="font-size:12px; color:var(--text-sec);">${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}</span></td>
                     <td>${formatDate(t.data)}</td>
-                    <td><span class="status-badge ${stClass}">${esc(st)}</span></td>
-                    <td class="sensitive-val" style="color:${isIncome ? 'var(--success)' : 'var(--error)'}; font-weight:700;">${isIncome ? '+ ' : '- '}${formatMoney(t.valor)}</td>
+                    <td><span class="status-badge ${stClass}">${esc(isTransfer ? 'Interna' : st)}</span></td>
+                    <td class="sensitive-val" style="color:${valColor}; font-weight:700;">${valPrefix}${formatMoney(t.valor)}</td>
                     <td>
+                        <button class="action-btn" onclick="toggleTxInternalTransfer('${esc(t.id)}')" title="${isTransfer ? 'Voltar a somar nos totais' : 'Marcar como transferência entre minhas contas'}"><i class="fa-solid fa-right-left"></i></button>
                         <button class="action-btn" onclick="editTransaction('${esc(t.id)}')" title="Editar lançamento"><i class="fa-solid fa-pen-to-square"></i></button>
                         <button class="action-btn danger" onclick="deleteTransaction('${esc(t.id)}')" title="Excluir"><i class="fa-solid fa-trash-can"></i></button>
                     </td>
@@ -1794,7 +1814,7 @@ async function renderDashboard() {
     const months = [];
     const incomeByMonth = [];
     const expenseByMonth = [];
-    const confirmedAll = transactions.filter(t => (t.status || 'Confirmado') === 'Confirmado');
+    const confirmedAll = transactions.filter(t => (t.status || 'Confirmado') === 'Confirmado' && !isInternalTransfer(t));
     for (let i = 5; i >= 0; i--) {
         const mDate = new Date(selectedYear, selectedMonth - i, 1);
         months.push(`${getShortMonthName(mDate.getMonth())}/${String(mDate.getFullYear()).slice(-2)}`);
@@ -1960,6 +1980,7 @@ async function renderBancos() {
 
     loadApiGatewayConfigUI();
     initStatementDropzone();
+    updatePluggyAutoSyncUI();
 }
 
 function appendApiLog(msg, level = 'info') {
@@ -2261,6 +2282,10 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
             }
         }
 
+        if (data.refreshStatus === 'triggered' || data.refreshStatus === 'cooldown') {
+            recordPluggyRefreshTime(itemId);
+        }
+
         // 3. Log detalhado de diagnóstico no console da API
         const updatedTime = data.lastUpdatedAt ? new Date(data.lastUpdatedAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
         const execTag = data.executionStatus ? ` / ${data.executionStatus}` : '';
@@ -2326,8 +2351,87 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
     }
 }
 
+function getPluggyRefreshStorageKey(itemId) {
+    return `aureon_pluggy_refresh_${currentProfileId}_${itemId}`;
+}
+
+function recordPluggyRefreshTime(itemId, ts = Date.now()) {
+    try { localStorage.setItem(getPluggyRefreshStorageKey(itemId), String(ts)); } catch (e) {}
+    updatePluggyAutoSyncUI();
+}
+
+function getPluggyLastRefreshMs(itemId) {
+    try { return parseInt(localStorage.getItem(getPluggyRefreshStorageKey(itemId)) || '0', 10) || 0; } catch (e) { return 0; }
+}
+
+function togglePluggyAutoSyncPref(enabled) {
+    userPrefs.pluggyAutoSyncHourly = !!enabled;
+    persistPrefs();
+    updatePluggyAutoSyncUI();
+    showToast(
+        enabled
+            ? 'Auto-Sync Pluggy de 1 em 1 hora ativado! O Aureon coletará novos PIX automaticamente enquanto estiver aberto.'
+            : 'Auto-Sync automático desativado. Você ainda pode sincronizar manualmente quando quiser.',
+        'info'
+    );
+}
+
+async function updatePluggyAutoSyncUI() {
+    const chk = document.getElementById('togglePluggyAutoSync');
+    const lbl = document.getElementById('pluggyAutoSyncNextLabel');
+    if (chk) chk.checked = userPrefs.pluggyAutoSyncHourly !== false;
+    if (!lbl) return;
+
+    if (userPrefs.pluggyAutoSyncHourly === false) {
+        lbl.textContent = 'Pausado (sincronização manual)';
+        return;
+    }
+    const banks = await loadBanks().catch(() => []);
+    const pluggyItems = [...new Set(banks.map(b => b.pluggyItemId || (b.metodo?.includes('Pluggy') && /^[0-9a-f-]{32,}$/i.test(b.apiKey || '') ? b.apiKey : '')).filter(Boolean))];
+    if (!pluggyItems.length) {
+        lbl.textContent = 'Conecte um banco via Pluggy';
+        return;
+    }
+    const nowMs = Date.now();
+    let minRemainingMin = 60;
+    pluggyItems.forEach(id => {
+        const lastRefresh = getPluggyLastRefreshMs(id);
+        const elapsedMin = lastRefresh ? Math.floor((nowMs - lastRefresh) / 60000) : 60;
+        const rem = Math.max(0, 60 - elapsedMin);
+        if (rem < minRemainingMin) minRemainingMin = rem;
+    });
+    lbl.textContent = minRemainingMin <= 1
+        ? 'Pronto para próxima coleta automática (1h)'
+        : `Próxima coleta automática no banco em ~${minRemainingMin} min`;
+}
+
+let pluggyAutoSyncTimer = null;
+let pluggyAutoSyncBound = false;
+
+function startPluggyAutoSyncLoop() {
+    if (pluggyAutoSyncTimer) clearInterval(pluggyAutoSyncTimer);
+    // Verifica a cada 5 minutos se completou 1 hora (limite oficial da Pluggy) para puxar novos PIX automaticamente
+    pluggyAutoSyncTimer = setInterval(() => {
+        if (document.visibilityState === 'visible' && currentUser && !isSessionLocked) {
+            autoSyncConnectedPluggyBanks();
+        }
+    }, 5 * 60 * 1000);
+
+    if (!pluggyAutoSyncBound) {
+        pluggyAutoSyncBound = true;
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && currentUser && !isSessionLocked) {
+                autoSyncConnectedPluggyBanks();
+            }
+        });
+    }
+}
+
 async function autoSyncConnectedPluggyBanks() {
-    if (shouldUseLocalOnly()) return;
+    if (shouldUseLocalOnly() || userPrefs.pluggyAutoSyncHourly === false) {
+        updatePluggyAutoSyncUI();
+        return;
+    }
     const proxyBase = getPluggyProxyBaseUrl();
     if (!proxyBase) return;
     const banks = await loadBanks();
@@ -2336,11 +2440,22 @@ async function autoSyncConnectedPluggyBanks() {
     for (const b of banks) {
         const itemId = b.pluggyItemId || (b.metodo?.includes('Pluggy') && /^[0-9a-f-]{32,}$/i.test(b.apiKey || '') ? b.apiKey : '');
         if (!itemId || b.autoSync === false || seenItems.has(itemId)) continue;
-        const lastMs = b.lastSync ? new Date(b.lastSync).getTime() : 0;
-        if (nowMs - lastMs < 15 * 60 * 1000) continue; // intervalo mínimo 15 min
         seenItems.add(itemId);
-        await syncPluggyItem(itemId, true);
+
+        const lastRefreshMs = getPluggyLastRefreshMs(itemId);
+        const lastReadMs = b.lastSync ? new Date(b.lastSync).getTime() : 0;
+        const shouldForceBankRefresh = (nowMs - lastRefreshMs) >= 60 * 60 * 1000; // 1 em 1 hora (máximo Pluggy)
+        const shouldLightRead = (nowMs - lastReadMs) >= 15 * 60 * 1000;
+
+        if (shouldForceBankRefresh) {
+            recordPluggyRefreshTime(itemId, nowMs);
+            await syncPluggyItem(itemId, true, true, 0);
+        } else if (shouldLightRead) {
+            await syncPluggyItem(itemId, true, false, 0);
+        }
     }
+    updatePluggyAutoSyncUI();
+    startPluggyAutoSyncLoop();
 }
 
 async function testApiHandshake() {
@@ -2444,7 +2559,7 @@ async function syncAllBanks() {
 const STATEMENT_CATEGORIES = [
     'Salário', 'Pró-labore / PJ', 'Freelance / Consultoria', 'Dividendos / JCP',
     'Aluguéis / FIIs', 'Rendimentos Renda Fixa', 'Moradia', 'Alimentação',
-    'Transporte', 'Lazer', 'Saúde', 'Educação', 'Utilidades', 'Cartão', 'Impostos', 'Outros'
+    'Transporte', 'Lazer', 'Saúde', 'Educação', 'Utilidades', 'Cartão', 'Impostos', 'Transferência Interna', 'Outros'
 ];
 
 let dropzoneBound = false;
@@ -2987,10 +3102,10 @@ async function renderReceitas() {
     const transactions = await loadTransactions();
     const allIncomes = transactions.filter(t => t.tipo === 'receita');
     const monthIncomes = getMonthTransactions(allIncomes);
-    const monthConfirmed = monthIncomes.filter(t => (t.status || 'Confirmado') === 'Confirmado');
+    const monthConfirmed = monthIncomes.filter(t => (t.status || 'Confirmado') === 'Confirmado' && !isInternalTransfer(t));
 
     // Alerta de correção em 1 clique caso existam débitos importados como receita
-    const misclassified = allIncomes.filter(t => !t.virtual && isLikelyDebitDescription(t.descricao));
+    const misclassified = allIncomes.filter(t => !t.virtual && !isInternalTransfer(t) && isLikelyDebitDescription(t.descricao));
     const fixBanner = document.getElementById('misclassifiedDebitsBanner');
     const fixText = document.getElementById('misclassifiedDebitsText');
     if (fixBanner && fixText) {
@@ -3005,7 +3120,7 @@ async function renderReceitas() {
     const total = monthConfirmed.reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
     const ativa = monthConfirmed.filter(t => !isPassiveIncome(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
     const passiva = monthConfirmed.filter(t => isPassiveIncome(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
-    const mrr = monthIncomes.filter(t => t.recorrencia === 'Mensal').reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
+    const mrr = monthIncomes.filter(t => t.recorrencia === 'Mensal' && !isInternalTransfer(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
 
     document.getElementById('kpiReceitaTotalVal').textContent = formatMoney(total);
     document.getElementById('kpiReceitaTotalTrend').textContent = `${monthConfirmed.length} entradas confirmadas`;
@@ -3027,11 +3142,13 @@ async function renderReceitas() {
     const tbody = document.getElementById('incomeTableBody');
     tbody.innerHTML = '';
     filtered.forEach(t => {
+        const isTransfer = isInternalTransfer(t);
         const st = t.status || 'Confirmado';
-        const stClass = st === 'Confirmado' ? 'status-success' : 'status-warning';
+        const stClass = isTransfer ? 'status-info' : (st === 'Confirmado' ? 'status-success' : 'status-warning');
         const cls = isPassiveIncome(t) ? 'Passiva' : 'Ativa';
         const recTag = t.recorrencia === 'Mensal' ? ' · Mensal' : '';
         const tr = document.createElement('tr');
+        if (isTransfer) tr.className = 'tx-row-transfer';
         tr.style.cursor = 'pointer';
         tr.title = 'Clique para editar valor, categoria ou tipo';
         tr.onclick = (e) => {
@@ -3040,18 +3157,21 @@ async function renderReceitas() {
         };
         tr.innerHTML = `
             <td>
-                <div style="font-weight:600; color:var(--text-main);">${esc(t.descricao)}</div>
+                <div style="font-weight:600; color:var(--text-main);">${isTransfer ? '<i class="fa-solid fa-right-left" style="color:var(--accent); margin-right:6px;"></i>' : ''}${esc(t.descricao)}</div>
                 <div style="font-size:11.5px; color:var(--text-sec); margin-top:2px;">
-                    <span class="tag ${cls === 'Passiva' ? 'tag-passive' : 'tag-active'}" style="padding:1px 6px; font-size:10.5px;">${cls}</span>
+                    ${isTransfer
+                        ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10.5px;">⇄ Transf. Interna (não soma)</span>'
+                        : `<span class="tag ${cls === 'Passiva' ? 'tag-passive' : 'tag-active'}" style="padding:1px 6px; font-size:10.5px;">${cls}</span>`}
                     ${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}${recTag}
                 </div>
             </td>
-            <td><span class="tag">${esc(t.categoria)}</span></td>
+            <td><span class="tag ${isTransfer ? 'tag-transfer' : ''}">${esc(isTransfer ? 'Transferência Interna' : t.categoria)}</span></td>
             <td>${formatDate(t.data)}</td>
-            <td><span class="status-badge ${stClass}">${esc(st)}</span></td>
-            <td class="sensitive-val" style="color:var(--success); font-weight:700;">${formatMoney(t.valor)}</td>
+            <td><span class="status-badge ${stClass}">${esc(isTransfer ? 'Interna' : st)}</span></td>
+            <td class="sensitive-val" style="color:${isTransfer ? 'var(--text-sec)' : 'var(--success)'}; font-weight:700;">${isTransfer ? '⇄ ' : ''}${formatMoney(t.valor)}</td>
             <td>
-                ${st === 'Pendente' ? `<button class="action-btn success" onclick="confirmTransaction('${esc(t.id)}')" title="Confirmar recebimento"><i class="fa-solid fa-check"></i></button>` : ''}
+                <button class="action-btn" onclick="toggleTxInternalTransfer('${esc(t.id)}')" title="${isTransfer ? 'Voltar a somar como receita' : 'Marcar como transferência entre minhas contas'}"><i class="fa-solid fa-right-left"></i></button>
+                ${st === 'Pendente' && !isTransfer ? `<button class="action-btn success" onclick="confirmTransaction('${esc(t.id)}')" title="Confirmar recebimento"><i class="fa-solid fa-check"></i></button>` : ''}
                 <button class="action-btn" onclick="editTransaction('${esc(t.id)}')" title="Editar valor / categoria"><i class="fa-solid fa-pen-to-square"></i></button>
                 <button class="action-btn danger" onclick="deleteTransaction('${esc(t.id)}')" title="Excluir"><i class="fa-solid fa-trash-can"></i></button>
             </td>
@@ -3082,8 +3202,8 @@ async function renderDespesas() {
     const transactions = await loadTransactions();
     const allExpenses = transactions.filter(t => t.tipo === 'despesa');
     const monthExpenses = getMonthTransactions(allExpenses);
-    const monthConfirmed = monthExpenses.filter(t => (t.status || 'Confirmado') === 'Confirmado');
-    const monthPending = monthExpenses.filter(t => t.status === 'Pendente');
+    const monthConfirmed = monthExpenses.filter(t => (t.status || 'Confirmado') === 'Confirmado' && !isInternalTransfer(t));
+    const monthPending = monthExpenses.filter(t => t.status === 'Pendente' && !isInternalTransfer(t));
 
     const total = monthConfirmed.reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
     const pendingSum = monthPending.reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
@@ -3121,10 +3241,12 @@ async function renderDespesas() {
     const tbody = document.getElementById('expenseTableBody');
     tbody.innerHTML = '';
     filtered.forEach(t => {
+        const isTransfer = isInternalTransfer(t);
         const st = t.status || 'Confirmado';
-        const stClass = st === 'Confirmado' ? 'status-success' : 'status-warning';
+        const stClass = isTransfer ? 'status-info' : (st === 'Confirmado' ? 'status-success' : 'status-warning');
         const recTag = t.recorrencia === 'Mensal' ? ' · Mensal' : '';
         const tr = document.createElement('tr');
+        if (isTransfer) tr.className = 'tx-row-transfer';
         tr.style.cursor = 'pointer';
         tr.title = 'Clique para editar valor, categoria ou tipo';
         tr.onclick = (e) => {
@@ -3133,15 +3255,18 @@ async function renderDespesas() {
         };
         tr.innerHTML = `
             <td>
-                <div style="font-weight:600; color:var(--text-main);">${esc(t.descricao)}</div>
-                <div style="font-size:11.5px; color:var(--text-sec); margin-top:2px;">${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}${recTag}</div>
+                <div style="font-weight:600; color:var(--text-main);">${isTransfer ? '<i class="fa-solid fa-right-left" style="color:var(--accent); margin-right:6px;"></i>' : ''}${esc(t.descricao)}</div>
+                <div style="font-size:11.5px; color:var(--text-sec); margin-top:2px;">
+                    ${isTransfer ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10.5px;">⇄ Transf. Interna (não soma)</span> ' : ''}${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}${recTag}
+                </div>
             </td>
-            <td><span class="tag">${esc(t.categoria)}</span></td>
+            <td><span class="tag ${isTransfer ? 'tag-transfer' : ''}">${esc(isTransfer ? 'Transferência Interna' : t.categoria)}</span></td>
             <td>${formatDate(t.data)}</td>
-            <td><span class="status-badge ${stClass}">${esc(st)}</span></td>
-            <td class="sensitive-val" style="color:var(--error); font-weight:700;">${formatMoney(t.valor)}</td>
+            <td><span class="status-badge ${stClass}">${esc(isTransfer ? 'Interna' : st)}</span></td>
+            <td class="sensitive-val" style="color:${isTransfer ? 'var(--text-sec)' : 'var(--error)'}; font-weight:700;">${isTransfer ? '⇄ ' : ''}${formatMoney(t.valor)}</td>
             <td>
-                ${st === 'Pendente' ? `<button class="action-btn success" onclick="confirmTransaction('${esc(t.id)}')" title="Marcar como paga"><i class="fa-solid fa-check"></i></button>` : ''}
+                <button class="action-btn" onclick="toggleTxInternalTransfer('${esc(t.id)}')" title="${isTransfer ? 'Voltar a somar como despesa' : 'Marcar como transferência entre minhas contas'}"><i class="fa-solid fa-right-left"></i></button>
+                ${st === 'Pendente' && !isTransfer ? `<button class="action-btn success" onclick="confirmTransaction('${esc(t.id)}')" title="Marcar como paga"><i class="fa-solid fa-check"></i></button>` : ''}
                 <button class="action-btn" onclick="editTransaction('${esc(t.id)}')" title="Editar valor / categoria"><i class="fa-solid fa-pen-to-square"></i></button>
                 <button class="action-btn danger" onclick="deleteTransaction('${esc(t.id)}')" title="Excluir"><i class="fa-solid fa-trash-can"></i></button>
             </td>
@@ -3224,7 +3349,7 @@ async function renderInvestimentos() {
 /* ---------- RENDER: ORÇAMENTOS ---------- */
 async function renderOrcamentos() {
     const [budgets, transactions] = await Promise.all([loadBudgets(), loadTransactions()]);
-    const monthExpenses = getMonthTransactions(transactions).filter(t => t.tipo === 'despesa');
+    const monthExpenses = getMonthTransactions(transactions).filter(t => t.tipo === 'despesa' && !isInternalTransfer(t));
     const container = document.getElementById('budgetsContainer');
     container.innerHTML = '';
 
@@ -3372,7 +3497,7 @@ async function renderDividas() {
 /* ---------- RENDER: RELATÓRIOS & DRE ---------- */
 async function renderRelatorios() {
     const transactions = await loadTransactions();
-    const monthTxs = getMonthTransactions(transactions).filter(t => (t.status || 'Confirmado') === 'Confirmado');
+    const monthTxs = getMonthTransactions(transactions).filter(t => (t.status || 'Confirmado') === 'Confirmado' && !isInternalTransfer(t));
 
     document.getElementById('drePeriodLabel').textContent = `${getMonthName(selectedMonth)} de ${selectedYear}`;
 
@@ -3416,7 +3541,7 @@ async function renderRelatorios() {
     const activeData = [];
     const passiveData = [];
     const expData = [];
-    const confirmedAll = transactions.filter(t => (t.status || 'Confirmado') === 'Confirmado');
+    const confirmedAll = transactions.filter(t => (t.status || 'Confirmado') === 'Confirmado' && !isInternalTransfer(t));
 
     for (let i = 5; i >= 0; i--) {
         const d = new Date(selectedYear, selectedMonth - i, 1);
@@ -3519,8 +3644,8 @@ async function renderCalendario() {
     document.getElementById('calSubtitle').textContent = `${monthName} de ${selectedYear} — vencimentos, recebimentos e aportes.`;
 
     const monthTxs = getMonthTransactions(transactions);
-    const incSum = monthTxs.filter(t => t.tipo === 'receita').reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
-    const expSum = monthTxs.filter(t => t.tipo === 'despesa').reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
+    const incSum = monthTxs.filter(t => t.tipo === 'receita' && !isInternalTransfer(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
+    const expSum = monthTxs.filter(t => t.tipo === 'despesa' && !isInternalTransfer(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
     document.getElementById('calIncomeSum').textContent = formatMoney(incSum);
     document.getElementById('calExpenseSum').textContent = formatMoney(expSum);
     document.getElementById('calNetSum').textContent = formatMoney(incSum - expSum);
@@ -3580,21 +3705,18 @@ async function renderConfig() {
         list.innerHTML = '';
         profiles.forEach(p => {
             const isActive = p.id === currentProfileId;
-            const canDelete = p.id !== 'default' && profiles.length > 1;
+            const canDelete = profiles.length > 1;
             const div = document.createElement('div');
             div.className = 'toggle-row';
             div.innerHTML = `
                 <div class="toggle-row-text">
-                    <strong>${esc(p.nome)}${p.id === 'default' ? ' <span class="tag" style="font-size:10px; padding:1px 6px; margin-left:4px;">Principal</span>' : ''}</strong>
+                    <strong>${esc(p.nome)}${isActive ? ' <span class="status-badge status-success" style="font-size:10px; padding:2px 7px; margin-left:6px;">Ativo</span>' : ''}</strong>
                     <span>${esc(p.tipo || 'Pessoal')}</span>
                 </div>
-                <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
-                    <button type="button" class="action-btn" onclick="event.stopPropagation(); openProfileModal('${esc(p.id)}')" title="Editar nome/tipo"><i class="fa-solid fa-pen-to-square"></i></button>
-                    ${canDelete ? `<button type="button" class="action-btn danger" onclick="event.stopPropagation(); deleteCustomProfile('${esc(p.id)}')" title="Remover perfil"><i class="fa-solid fa-trash-can"></i></button>` : ''}
-                    ${isActive
-                        ? '<span class="status-badge status-success">Ativo</span>'
-                        : `<button type="button" class="btn btn-outline btn-sm" style="padding:4px 10px; font-size:11.5px;" onclick="event.stopPropagation(); switchProfile('${esc(p.id)}')">Usar</button>`
-                    }
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; flex-shrink:0;">
+                    ${!isActive ? `<button type="button" class="btn btn-outline btn-sm" style="padding:4px 10px; font-size:11.5px;" onclick="event.stopPropagation(); switchProfile('${esc(p.id)}')">Usar</button>` : ''}
+                    <button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px; font-size:11.5px;" onclick="event.stopPropagation(); openProfileModal('${esc(p.id)}')" title="Editar nome/tipo"><i class="fa-solid fa-pen-to-square"></i> Editar</button>
+                    ${canDelete ? `<button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px; font-size:11.5px; color:var(--error); border-color:rgba(244,63,94,0.35);" onclick="event.stopPropagation(); deleteCustomProfile('${esc(p.id)}')" title="Remover perfil"><i class="fa-solid fa-trash-can"></i> Remover</button>` : ''}
                 </div>
             `;
             if (!isActive) {
@@ -4040,6 +4162,10 @@ function updateTxRecurringHint(isVirtualOverride = false) {
 function onTransactionCategoryChange() {
     const cat = document.getElementById('tCategoria')?.value || '';
     const tipo = document.querySelector('#typeToggle input:checked')?.value || 'receita';
+    const ignEl = document.getElementById('tIgnoreTotals');
+    if (ignEl) {
+        if (cat === 'Transferência Interna') ignEl.checked = true;
+    }
     const isEditing = !!document.getElementById('transactionId')?.value || !!document.getElementById('transactionParentRecurringId')?.value;
     if (!isEditing && tipo === 'receita' && cat === 'Salário') {
         const recEl = document.getElementById('tRecorrencia');
@@ -4051,8 +4177,19 @@ function onTransactionCategoryChange() {
     updateTxRecurringHint(!!document.getElementById('transactionParentRecurringId')?.value);
 }
 
+function onTransactionIgnoreTotalsChange() {
+    const ignEl = document.getElementById('tIgnoreTotals');
+    const catEl = document.getElementById('tCategoria');
+    if (ignEl && catEl && ignEl.checked) {
+        catEl.value = 'Transferência Interna';
+    }
+}
+
+let editingTxOriginalMeta = null;
+
 async function openTransactionModal(type, editId, editData) {
     txStatusManuallyEdited = !!editId;
+    editingTxOriginalMeta = editData ? { source: editData.source, pluggyTxId: editData.pluggyTxId } : null;
     document.getElementById('transactionModal').classList.add('open');
     const isVirtual = !!(editData && editData.virtual);
     document.getElementById('transactionId').value = (!isVirtual && editId) ? editId : '';
@@ -4064,7 +4201,9 @@ async function openTransactionModal(type, editId, editData) {
 
     const resolvedType = type || (editData ? editData.tipo : 'receita');
     const defaultCat = resolvedType === 'despesa' ? 'Alimentação' : 'Salário';
-    document.getElementById('tCategoria').value = editData ? editData.categoria : defaultCat;
+    document.getElementById('tCategoria').value = editData ? (editData.categoria || defaultCat) : defaultCat;
+    const ignEl = document.getElementById('tIgnoreTotals');
+    if (ignEl) ignEl.checked = !!(editData && isInternalTransfer(editData));
     document.getElementById('tClassificacao').value = editData ? (editData.classificacao || 'Ativa') : 'Ativa';
     document.getElementById('tMetodo').value = editData ? (editData.metodo || 'PIX') : 'PIX';
     const defaultRec = isVirtual ? 'Única' : (editData ? (editData.recorrencia || 'Única') : (resolvedType === 'receita' ? 'Mensal' : 'Única'));
@@ -4124,19 +4263,330 @@ async function saveTransaction() {
         status = 'Pendente';
     }
 
+    const ignorarNosTotais = !!(document.getElementById('tIgnoreTotals')?.checked || categoria === 'Transferência Interna');
+    const finalCategoria = ignorarNosTotais ? 'Transferência Interna' : categoria;
+
     const payload = {
-        descricao, valor, data, categoria,
+        descricao: descricao.slice(0, 175),
+        valor,
+        data,
+        categoria: finalCategoria,
         classificacao: tipo === 'receita' ? classificacao : '',
-        conta, metodo, recorrencia, status, tipo,
-        source: 'Manual'
+        conta,
+        metodo,
+        recorrencia,
+        status,
+        tipo,
+        ignorarNosTotais,
+        source: (id && editingTxOriginalMeta?.source) ? editingTxOriginalMeta.source : 'Manual'
     };
+    if (id && editingTxOriginalMeta?.pluggyTxId) payload.pluggyTxId = editingTxOriginalMeta.pluggyTxId;
     if (parentRecurringId) payload.parentRecurringId = parentRecurringId;
     if (id) payload.id = id;
 
     await upsertDoc('transactions', payload);
     closeTransactionModal();
     invalidateAndRefreshCurrent();
-    showToast(parentRecurringId ? 'Valor deste mês ajustado com sucesso!' : 'Lançamento salvo com sucesso!', 'success');
+    showToast(
+        ignorarNosTotais
+            ? 'Salvo como Transferência Interna (não soma nas receitas/despesas).'
+            : (parentRecurringId ? 'Valor deste mês ajustado com sucesso!' : 'Lançamento salvo com sucesso!'),
+        'success'
+    );
+}
+
+/* ---------- ANALISADOR DE ENTRADAS, SAÍDAS, TRANSFERÊNCIAS E DUPLICATAS ---------- */
+let lastDetectedTransfers = [];
+
+function analyzeCashflowAnomalies(allTransactions) {
+    const realMonthTxs = getMonthTransactions(allTransactions).filter(t => !t.virtual);
+    const candidates = realMonthTxs.filter(t => !isInternalTransfer(t));
+
+    // 1. Detecta transferências entre contas próprias (ex.: -1449 Itaú -> +1449 Santander em até 2 dias)
+    const usedTransferIds = new Set();
+    const transfers = [];
+    const outs = candidates.filter(t => t.tipo === 'despesa');
+    const ins = candidates.filter(t => t.tipo === 'receita');
+
+    outs.forEach(outTx => {
+        if (usedTransferIds.has(outTx.id)) return;
+        const outVal = parseFloat(outTx.valor) || 0;
+        const outMs = parseTxDate(outTx.data).getTime();
+        const outBank = normalizeStr(outTx.conta || '');
+
+        let bestMatch = null;
+        let bestScore = -999;
+        for (const inTx of ins) {
+            if (usedTransferIds.has(inTx.id)) continue;
+            const inVal = parseFloat(inTx.valor) || 0;
+            if (Math.abs(outVal - inVal) > 0.05) continue;
+            const inMs = parseTxDate(inTx.data).getTime();
+            const diffDays = Math.abs(inMs - outMs) / (1000 * 60 * 60 * 24);
+            if (diffDays > 2.1) continue;
+
+            const inBank = normalizeStr(inTx.conta || '');
+            const diffBanks = !!(outBank && inBank && outBank !== inBank);
+            const inDescNorm = normalizeStr(inTx.descricao || '');
+            const outDescNorm = normalizeStr(outTx.descricao || '');
+            const inIsSalary = /salario|folha|holerite|remuneracao|13o|ferias|pro-labore|prolabore/.test(inDescNorm) || inTx.categoria === 'Salário';
+            const inHasTransferHint = /pix|transf|ted|doc|titular|propria|aplicac|resgate|recebid|credito em conta/.test(inDescNorm);
+            const outHasTransferHint = /pix|transf|ted|doc|titular|propria|aplicac|resgate|enviad/.test(outDescNorm);
+
+            // Nunca parear a perna de entrada com um pagamento explícito de salário quando for na mesma conta
+            if (!diffBanks && (inIsSalary || !(inHasTransferHint && outHasTransferHint))) continue;
+
+            let score = (diffBanks ? 100 : 10) - diffDays * 5;
+            if (inHasTransferHint) score += 20;
+            if (outHasTransferHint) score += 10;
+            if (inIsSalary) score -= 85;
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestMatch = inTx;
+            }
+        }
+        if (bestMatch && bestScore > 0) {
+            usedTransferIds.add(outTx.id);
+            usedTransferIds.add(bestMatch.id);
+            const diffDays = Math.round(Math.abs(parseTxDate(bestMatch.data).getTime() - outMs) / (1000 * 60 * 60 * 24));
+            transfers.push({ outTx, inTx: bestMatch, valor: outVal, diffDays });
+        }
+    });
+
+    // 2. Detecta possíveis duplicatas na mesma data (mesmo valor, mesmo tipo, mesma data)
+    const duplicates = [];
+    const dupGroups = {};
+    candidates.forEach(t => {
+        const valKey = (parseFloat(t.valor) || 0).toFixed(2);
+        const k = `${t.data}|${t.tipo}|${valKey}`;
+        if (!dupGroups[k]) dupGroups[k] = [];
+        dupGroups[k].push(t);
+    });
+    Object.values(dupGroups).forEach(group => {
+        if (group.length >= 2) {
+            // Mostra qualquer grupo com 2+ lançamentos iguais na mesma data
+            duplicates.push({
+                data: group[0].data,
+                tipo: group[0].tipo,
+                valor: parseFloat(group[0].valor) || 0,
+                items: group
+            });
+        }
+    });
+
+    return { realMonthTxs, transfers, duplicates };
+}
+
+function updateDashboardAuditBanner(transactions) {
+    const banner = document.getElementById('cashflowAuditBanner');
+    const titleEl = document.getElementById('cashflowAuditTitle');
+    const textEl = document.getElementById('cashflowAuditText');
+    if (!banner || !titleEl || !textEl) return;
+
+    const { transfers, duplicates } = analyzeCashflowAnomalies(transactions);
+    lastDetectedTransfers = transfers;
+
+    if (!transfers.length && !duplicates.length) {
+        banner.style.display = 'none';
+        return;
+    }
+
+    const parts = [];
+    if (transfers.length) {
+        const ex = transfers[0];
+        parts.push(`${transfers.length} transferência(s) entre suas contas (ex.: ${formatMoney(ex.valor)} de ${ex.outTx.conta || 'Conta'} → ${ex.inTx.conta || 'Conta'})`);
+    }
+    if (duplicates.length) {
+        const ex = duplicates[0];
+        parts.push(`${duplicates.length} grupo(s) de lançamentos repetidos na mesma data (ex.: ${ex.items.length}x ${formatMoney(ex.valor)} em ${formatDate(ex.data)})`);
+    }
+    titleEl.textContent = 'Detectamos movimentações que podem distorcer seus totais';
+    textEl.textContent = `Encontramos ${parts.join(' e ')}. Clique em "Revisar & Corrigir" para conciliar em 1 clique.`;
+    banner.style.display = 'flex';
+}
+
+async function openCashflowAnalysisModal() {
+    const modal = document.getElementById('cashflowAnalysisModal');
+    if (!modal) return;
+    modal.classList.add('open');
+    await renderCashflowAnalysisModal();
+}
+
+function closeCashflowAnalysisModal() {
+    document.getElementById('cashflowAnalysisModal')?.classList.remove('open');
+}
+
+async function renderCashflowAnalysisModal() {
+    const transactions = await loadTransactions();
+    const { realMonthTxs, transfers, duplicates } = analyzeCashflowAnomalies(transactions);
+    lastDetectedTransfers = transfers;
+
+    const periodEl = document.getElementById('cashflowModalPeriod');
+    if (periodEl) periodEl.textContent = `${getMonthName(selectedMonth)} de ${selectedYear} — Entradas reais, saídas reais, transferências internas e duplicatas`;
+
+    const confirmed = realMonthTxs.filter(t => (t.status || 'Confirmado') === 'Confirmado');
+    const realIn = confirmed.filter(t => t.tipo === 'receita' && !isInternalTransfer(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
+    const realOut = confirmed.filter(t => t.tipo === 'despesa' && !isInternalTransfer(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
+    const internalVol = confirmed.filter(t => isInternalTransfer(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
+    const netReal = realIn - realOut;
+
+    const summaryEl = document.getElementById('cashflowAuditSummary');
+    if (summaryEl) {
+        summaryEl.innerHTML = `
+            <div class="audit-stat-box"><span>Entradas Reais</span><strong style="color:var(--success);">${formatMoney(realIn)}</strong></div>
+            <div class="audit-stat-box"><span>Saídas Reais</span><strong style="color:var(--error);">${formatMoney(realOut)}</strong></div>
+            <div class="audit-stat-box"><span>Transf. Internas (neutras)</span><strong style="color:var(--accent);">${formatMoney(internalVol)}</strong></div>
+            <div class="audit-stat-box"><span>Saldo Real do Mês</span><strong style="color:${netReal >= 0 ? 'var(--success)' : 'var(--error)'};">${formatMoney(netReal)}</strong></div>
+        `;
+    }
+
+    // 1. Transferências detectadas
+    const fixAllBtn = document.getElementById('btnFixAllTransfers');
+    if (fixAllBtn) fixAllBtn.style.display = transfers.length > 0 ? 'inline-flex' : 'none';
+    const trList = document.getElementById('auditTransfersList');
+    if (trList) {
+        if (!transfers.length) {
+            trList.innerHTML = '<div class="audit-empty"><i class="fa-solid fa-circle-check"></i> Nenhuma transferência pendente de conciliação neste mês.</div>';
+        } else {
+            trList.innerHTML = transfers.map(pair => `
+                <div class="audit-item-card">
+                    <div class="audit-item-meta">
+                        <strong>${formatMoney(pair.valor)} · ${esc(pair.outTx.conta || 'Conta A')} → ${esc(pair.inTx.conta || 'Conta B')}</strong>
+                        <small>Saída (${formatDate(pair.outTx.data)}): "${esc(pair.outTx.descricao)}"</small>
+                        <small>Entrada (${formatDate(pair.inTx.data)}): "${esc(pair.inTx.descricao)}"</small>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="markPairAsInternalTransfer('${esc(pair.outTx.id)}', '${esc(pair.inTx.id)}')">
+                        <i class="fa-solid fa-right-left"></i> Marcar como Transf. Interna
+                    </button>
+                </div>
+            `).join('');
+        }
+    }
+
+    // 2. Duplicatas na mesma data
+    const dupList = document.getElementById('auditDuplicatesList');
+    if (dupList) {
+        if (!duplicates.length) {
+            dupList.innerHTML = '<div class="audit-empty"><i class="fa-solid fa-circle-check"></i> Nenhum lançamento duplicado encontrado na mesma data.</div>';
+        } else {
+            dupList.innerHTML = duplicates.map(grp => `
+                <div class="audit-item-card" style="flex-direction:column; align-items:stretch; gap:8px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <strong style="font-size:13px; color:var(--warning);"><i class="fa-solid fa-triangle-exclamation"></i> ${grp.items.length}x ${grp.tipo === 'receita' ? 'Entrada' : 'Saída'} de ${formatMoney(grp.valor)} em ${formatDate(grp.data)}</strong>
+                        <span class="tag">${grp.items.map(i => esc(i.conta || 'Manual')).join(' / ')}</span>
+                    </div>
+                    ${grp.items.map(item => `
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:8px 10px; border-radius:9px; background:var(--bg-input); border:1px solid var(--border-color);">
+                            <div style="font-size:12px; min-width:180px; flex:1;">
+                                <strong style="color:var(--text-main);">${esc(item.descricao)}</strong>
+                                <div style="color:var(--text-sec); font-size:11px;">${esc(item.conta || 'Manual')} · ${esc(item.metodo || 'PIX')} · Origem: ${esc(item.source || 'Manual')}</div>
+                            </div>
+                            <div style="display:flex; gap:6px; flex-shrink:0;">
+                                <button type="button" class="btn btn-outline btn-sm" style="padding:4px 8px; font-size:11px;" onclick="toggleTxInternalTransfer('${esc(item.id)}', true)" title="Marcar como transferência entre suas contas (não soma)"><i class="fa-solid fa-right-left"></i> É Transf.</button>
+                                <button type="button" class="btn btn-outline btn-sm" style="padding:4px 8px; font-size:11px; color:var(--error); border-color:rgba(244,63,94,0.35);" onclick="deleteDuplicateFromAudit('${esc(item.id)}')" title="Excluir este lançamento duplicado"><i class="fa-solid fa-trash-can"></i> Excluir</button>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            `).join('');
+        }
+    }
+
+    // 3. Resumo por banco / conta
+    const bankMap = {};
+    realMonthTxs.forEach(t => {
+        const bName = t.conta || 'Manual / Carteira';
+        if (!bankMap[bName]) bankMap[bName] = { inReal: 0, outReal: 0, transfer: 0 };
+        const v = parseFloat(t.valor) || 0;
+        if (isInternalTransfer(t)) {
+            bankMap[bName].transfer += v;
+        } else if (t.tipo === 'receita') {
+            bankMap[bName].inReal += v;
+        } else {
+            bankMap[bName].outReal += v;
+        }
+    });
+    const byBankBody = document.getElementById('auditByBankBody');
+    if (byBankBody) {
+        const entries = Object.entries(bankMap);
+        if (!entries.length) {
+            byBankBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:18px; color:var(--text-sec);">Sem movimentações neste mês.</td></tr>';
+        } else {
+            byBankBody.innerHTML = entries.map(([bankName, stats]) => {
+                const net = stats.inReal - stats.outReal;
+                return `
+                    <tr>
+                        <td><strong>${esc(bankName)}</strong></td>
+                        <td style="color:var(--success); font-weight:600;">${formatMoney(stats.inReal)}</td>
+                        <td style="color:var(--error); font-weight:600;">${formatMoney(stats.outReal)}</td>
+                        <td style="color:var(--accent);">${formatMoney(stats.transfer)}</td>
+                        <td style="font-weight:700; color:${net >= 0 ? 'var(--success)' : 'var(--error)'};">${formatMoney(net)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+    }
+}
+
+async function markPairAsInternalTransfer(outId, inId) {
+    try {
+        await upsertDoc('transactions', { id: outId, ignorarNosTotais: true, categoria: 'Transferência Interna' });
+        await upsertDoc('transactions', { id: inId, ignorarNosTotais: true, categoria: 'Transferência Interna' });
+        invalidateAndRefreshCurrent();
+        await renderCashflowAnalysisModal();
+        showToast('Transferência entre suas contas conciliada! Não inflará mais receitas nem despesas.', 'success');
+    } catch (err) {
+        showToast('Erro ao conciliar transferência: ' + err.message, 'error');
+    }
+}
+
+async function markAllDetectedTransfers() {
+    if (!lastDetectedTransfers.length) return;
+    try {
+        for (const pair of lastDetectedTransfers) {
+            await upsertDoc('transactions', { id: pair.outTx.id, ignorarNosTotais: true, categoria: 'Transferência Interna' });
+            await upsertDoc('transactions', { id: pair.inTx.id, ignorarNosTotais: true, categoria: 'Transferência Interna' });
+        }
+        invalidateAndRefreshCurrent();
+        await renderCashflowAnalysisModal();
+        showToast(`${lastDetectedTransfers.length} transferência(s) interna(s) conciliada(s) com sucesso!`, 'success');
+    } catch (err) {
+        showToast('Erro ao conciliar transferências: ' + err.message, 'error');
+    }
+}
+
+async function toggleTxInternalTransfer(txId, fromAuditModal = false) {
+    if (!txId || txId.startsWith('virt_')) {
+        showToast('Edite o lançamento original para alterar uma recorrência.', 'info');
+        return;
+    }
+    const txs = await fetchCollection('transactions');
+    const tx = txs.find(t => t.id === txId);
+    if (!tx) return;
+    const nextTransfer = !isInternalTransfer(tx);
+    const nextCat = nextTransfer ? 'Transferência Interna' : autoCategorize(tx.descricao, tx.tipo).cat;
+    await upsertDoc('transactions', {
+        id: tx.id,
+        ignorarNosTotais: nextTransfer,
+        categoria: nextCat
+    });
+    invalidateAndRefreshCurrent();
+    if (fromAuditModal) await renderCashflowAnalysisModal();
+    showToast(
+        nextTransfer
+            ? `"${tx.descricao}" marcada como Transferência Interna (não soma nos totais).`
+            : `"${tx.descricao}" voltou a somar nos totais (${nextCat}).`,
+        'success'
+    );
+}
+
+function deleteDuplicateFromAudit(txId) {
+    showConfirm('Excluir este lançamento duplicado permanentemente?', async () => {
+        await removeDoc('transactions', txId);
+        invalidateAndRefreshCurrent();
+        await renderCashflowAnalysisModal();
+        showToast('Lançamento duplicado excluído!', 'success');
+    });
 }
 
 async function editTransaction(id) {
@@ -4405,7 +4855,7 @@ function openProfileModal(editId) {
 
     const delBtn = document.getElementById('btnDeleteProfileModal');
     if (delBtn) {
-        delBtn.style.display = (existing && existing.id !== 'default' && profiles.length > 1) ? 'inline-flex' : 'none';
+        delBtn.style.display = (existing && profiles.length > 1) ? 'inline-flex' : 'none';
     }
     setTimeout(() => document.getElementById('profileNome')?.focus(), 80);
 }
@@ -4444,10 +4894,6 @@ async function saveProfile() {
 
 function deleteCustomProfile(id) {
     if (!id) return;
-    if (id === 'default') {
-        showToast('O perfil principal da conta não pode ser excluído (você pode renomeá-lo clicando em Editar).', 'warning');
-        return;
-    }
     if (profiles.length <= 1) {
         showToast('Você precisa manter pelo menos 1 perfil na conta.', 'warning');
         return;
@@ -4470,7 +4916,6 @@ function deleteCustomProfile(id) {
                 for (const col of subCols) {
                     const snap = await profileRef.collection(col).get();
                     if (!snap.empty) {
-                        // Deleta em lotes de até 400 documentos (limite Firestore = 500)
                         for (let i = 0; i < snap.docs.length; i += 400) {
                             const batch = db.batch();
                             snap.docs.slice(i, i + 400).forEach(doc => batch.delete(doc.ref));
@@ -4478,14 +4923,23 @@ function deleteCustomProfile(id) {
                         }
                     }
                 }
-                await profileRef.delete();
+                try {
+                    await profileRef.delete();
+                } catch (delErr) {
+                    // Fallback compatível caso o usuário ainda tenha firestore.rules antiga bloqueando delete em 'default'
+                    if (delErr?.code === 'permission-denied') {
+                        await profileRef.set({ nome: '__REMOVIDO__', tipo: 'archived', archived: true }, { merge: true });
+                    } else {
+                        throw delErr;
+                    }
+                }
             } catch (err) {
                 showToast(translateFirebaseError(err), 'error');
                 return;
             }
         }
         if (currentProfileId === id) {
-            const fallback = profiles.find(p => p.id === 'default') || profiles.find(p => p.id !== id);
+            const fallback = profiles.find(p => p.id !== id);
             currentProfileId = fallback ? fallback.id : 'default';
             localStorage.setItem('aureonProfileId', currentProfileId);
         }
