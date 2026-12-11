@@ -29,6 +29,7 @@ function setCors(req, res) {
         res.setHeader('Access-Control-Allow-Origin', allowedList[0] || sameOriginHttps || 'https://zamblma.github.io');
     }
     res.setHeader('Vary', 'Origin');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 }

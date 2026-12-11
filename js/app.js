@@ -1781,23 +1781,27 @@ async function renderDashboard() {
                     editTransaction(t.id);
                 };
                 const iconHtml = isTransfer
-                    ? '<i class="fa-solid fa-right-left" style="color:var(--accent); margin-right:8px;"></i>'
-                    : `<i class="fa-solid fa-${isIncome ? 'arrow-trend-up' : 'arrow-trend-down'}" style="color:${isIncome ? 'var(--success)' : 'var(--error)'}; margin-right:8px;"></i>`;
+                    ? '<span class="tx-icon-pill transfer"><i class="fa-solid fa-right-left"></i></span>'
+                    : `<span class="tx-icon-pill ${isIncome ? 'income' : 'expense'}"><i class="fa-solid fa-${isIncome ? 'arrow-trend-up' : 'arrow-trend-down'}"></i></span>`;
                 const valColor = isTransfer ? 'var(--text-sec)' : (isIncome ? 'var(--success)' : 'var(--error)');
                 const valPrefix = isTransfer ? '⇄ ' : (isIncome ? '+ ' : '- ');
                 row.innerHTML = `
-                    <td>
-                        <div style="font-weight:600; color:var(--text-main);">${iconHtml}${esc(t.descricao)}</div>
-                        <div class="tx-submeta">
-                            <span>${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}</span>
-                            ${isTransfer ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10px;">Não soma nos totais</span>' : ''}
+                    <td class="tx-desc-cell">
+                        <div class="tx-row-head">
+                            ${iconHtml}
+                            <div style="min-width:0; flex:1;">
+                                <div class="tx-desc-title" title="${esc(t.descricao)}">${esc(t.descricao)}</div>
+                                <div class="tx-submeta">
+                                    <span>${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}</span>
+                                    ${isTransfer ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10px;">Não soma</span>' : ''}
+                                </div>
+                            </div>
                         </div>
                     </td>
+                    <td class="sensitive-val tx-amount-cell" style="color:${valColor};">${valPrefix}${formatMoney(t.valor)}</td>
                     <td><span class="tag ${isTransfer ? 'tag-transfer' : ''}">${esc(isTransfer ? 'Transferência Interna' : (t.categoria || 'Outros'))}</span></td>
-                    <td class="advanced-only"><span style="font-size:12px; color:var(--text-sec);">${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}</span></td>
                     <td>${formatDate(t.data)}</td>
                     <td><span class="status-badge ${stClass}">${esc(isTransfer ? 'Interna' : st)}</span></td>
-                    <td class="sensitive-val" style="color:${valColor}; font-weight:700;">${valPrefix}${formatMoney(t.valor)}</td>
                     <td>
                         <button class="action-btn" onclick="toggleTxInternalTransfer('${esc(t.id)}')" title="${isTransfer ? 'Voltar a somar nos totais' : 'Marcar como transferência entre minhas contas'}"><i class="fa-solid fa-right-left"></i></button>
                         <button class="action-btn" onclick="editTransaction('${esc(t.id)}')" title="Editar lançamento"><i class="fa-solid fa-pen-to-square"></i></button>
@@ -1933,7 +1937,9 @@ async function renderBancos() {
         const balanceLabel = isCard ? 'Fatura Atual' : 'Saldo Sincronizado';
         const cardExtra = (isCard && b.creditLimit)
             ? `<div style="font-size:11px; color:var(--text-sec); margin-top:3px;">Limite: ${formatMoney(b.creditLimit)}${b.balanceDueDate ? ' · Venc. ' + formatDate(b.balanceDueDate) : ''}</div>`
-            : '';
+            : (!isCard && parseFloat(b.automaticallyInvestedBalance) > 0)
+                ? `<div style="font-size:11px; color:var(--success); margin-top:3px;">+ ${formatMoney(b.automaticallyInvestedBalance)} em aplicação automática</div>`
+                : '';
         card.innerHTML = `
             <div class="bank-card-accent" style="background:${brand.gradient};"></div>
             <div class="bank-card-header">
@@ -2205,8 +2211,8 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
                 'info'
             );
         }
-        const syncUrl = `${proxyBase}/api/pluggy-sync?itemId=${encodeURIComponent(itemId)}&days=60${forceRefresh ? '&refresh=1' : ''}`;
-        const res = await fetch(syncUrl);
+        const syncUrl = `${proxyBase}/api/pluggy-sync?itemId=${encodeURIComponent(itemId)}&days=60${forceRefresh ? '&refresh=1' : ''}&_t=${Date.now()}`;
+        const res = await fetch(syncUrl, { cache: 'no-store' });
         const data = await res.json();
         if (!res.ok || !data.ok) {
             throw new Error(data.error || `HTTP ${res.status}`);
@@ -2237,12 +2243,15 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
                 (b.pluggyAccountId && b.pluggyAccountId === acc.pluggyAccountId) ||
                 (b.pluggyItemId === itemId && resolveBankName(b.instituicao, b.agenciaConta) === resolvedInst && b.tipoConta === (isCard ? 'Cartão de Crédito' : 'Conta Corrente'))
             );
+            const prevBalance = matchBank ? (parseFloat(matchBank.saldo) || 0) : null;
+            const newBalance = parseFloat(acc.balance) || 0;
             const bankPayload = {
                 instituicao: resolvedInst,
                 tipoConta: isCard ? 'Cartão de Crédito' : (acc.subtype === 'SAVINGS_ACCOUNT' ? 'Conta Poupança' : 'Conta Corrente'),
                 metodo: 'Open Finance (Pluggy OAuth2)',
                 agenciaConta: String(acc.name || acc.number || (isCard ? 'Cartão Open Finance' : 'Conta Open Finance')).slice(0, 120),
-                saldo: parseFloat(acc.balance) || 0,
+                saldo: newBalance,
+                automaticallyInvestedBalance: parseFloat(acc.automaticallyInvestedBalance) || 0,
                 creditLimit: acc.creditLimit ?? null,
                 balanceDueDate: acc.balanceDueDate ? String(acc.balanceDueDate).split('T')[0] : null,
                 apiKey: itemId,
@@ -2251,10 +2260,13 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
                 pluggyAccountType: acc.type,
                 autoSync: true,
                 status: cardStatusLabel,
-                lastSync: new Date().toISOString()
+                lastSync: acc.accountUpdatedAt || data.lastUpdatedAt || new Date().toISOString()
             };
             if (matchBank) bankPayload.id = matchBank.id;
             await upsertDoc('banks', bankPayload);
+            if (prevBalance !== null && Math.abs(prevBalance - newBalance) >= 0.01) {
+                appendApiLog(`Saldo atualizado [${resolvedInst}]: ${formatMoney(prevBalance)} → ${formatMoney(newBalance)}`, 'ok');
+            }
         }
 
         // 2. Importa extratos bancários e compras/faturas de cartão sem duplicar (com proteção contra falha individual)
@@ -2326,9 +2338,11 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
         if (Array.isArray(data.diagnostics)) {
             data.diagnostics.forEach(d => {
                 const newestStr = d.newestDate ? formatDate(d.newestDate) : 'nenhum';
+                const balStr = typeof d.balance === 'number' ? ` · Saldo Pluggy: ${formatMoney(d.balance)}` : '';
+                const autoInvStr = d.automaticallyInvestedBalance > 0 ? ` (+ ${formatMoney(d.automaticallyInvestedBalance)} aplic. auto)` : '';
                 const errPart = d.error ? ` · ERRO: ${d.error}` : '';
                 appendApiLog(
-                    `↳ ${d.institution} (${d.name}): ${d.endpoint.toUpperCase()} HTTP ${d.httpStatus} · ${d.txCount} lançamento(s) · Mais recente na Pluggy: ${newestStr}${errPart}`,
+                    `↳ ${d.institution} (${d.name}): ${d.endpoint.toUpperCase()} HTTP ${d.httpStatus}${balStr}${autoInvStr} · ${d.txCount} lançamento(s) · Mais recente: ${newestStr}${errPart}`,
                     d.error ? 'err' : 'info'
                 );
             });
@@ -3180,19 +3194,24 @@ async function renderReceitas() {
             editTransaction(t.id);
         };
         tr.innerHTML = `
-            <td>
-                <div style="font-weight:600; color:var(--text-main);">${isTransfer ? '<i class="fa-solid fa-right-left" style="color:var(--accent); margin-right:6px;"></i>' : ''}${esc(t.descricao)}</div>
-                <div style="font-size:11.5px; color:var(--text-sec); margin-top:2px;">
-                    ${isTransfer
-                        ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10.5px;">⇄ Transf. Interna (não soma)</span>'
-                        : `<span class="tag ${cls === 'Passiva' ? 'tag-passive' : 'tag-active'}" style="padding:1px 6px; font-size:10.5px;">${cls}</span>`}
-                    ${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}${recTag}
+            <td class="tx-desc-cell">
+                <div class="tx-row-head">
+                    <span class="tx-icon-pill ${isTransfer ? 'transfer' : 'income'}"><i class="fa-solid fa-${isTransfer ? 'right-left' : 'arrow-trend-up'}"></i></span>
+                    <div style="min-width:0; flex:1;">
+                        <div class="tx-desc-title" title="${esc(t.descricao)}">${esc(t.descricao)}</div>
+                        <div class="tx-submeta">
+                            ${isTransfer
+                                ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10px;">⇄ Transf. Interna</span>'
+                                : `<span class="tag ${cls === 'Passiva' ? 'tag-passive' : 'tag-active'}" style="padding:1px 6px; font-size:10px;">${cls}</span>`}
+                            <span>${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}${recTag}</span>
+                        </div>
+                    </div>
                 </div>
             </td>
+            <td class="sensitive-val tx-amount-cell" style="color:${isTransfer ? 'var(--text-sec)' : 'var(--success)'};">${isTransfer ? '⇄ ' : '+ '}${formatMoney(t.valor)}</td>
             <td><span class="tag ${isTransfer ? 'tag-transfer' : ''}">${esc(isTransfer ? 'Transferência Interna' : t.categoria)}</span></td>
             <td>${formatDate(t.data)}</td>
             <td><span class="status-badge ${stClass}">${esc(isTransfer ? 'Interna' : st)}</span></td>
-            <td class="sensitive-val" style="color:${isTransfer ? 'var(--text-sec)' : 'var(--success)'}; font-weight:700;">${isTransfer ? '⇄ ' : ''}${formatMoney(t.valor)}</td>
             <td>
                 <button class="action-btn" onclick="toggleTxInternalTransfer('${esc(t.id)}')" title="${isTransfer ? 'Voltar a somar como receita' : 'Marcar como transferência entre minhas contas'}"><i class="fa-solid fa-right-left"></i></button>
                 ${st === 'Pendente' && !isTransfer ? `<button class="action-btn success" onclick="confirmTransaction('${esc(t.id)}')" title="Confirmar recebimento"><i class="fa-solid fa-check"></i></button>` : ''}
@@ -3278,16 +3297,22 @@ async function renderDespesas() {
             editTransaction(t.id);
         };
         tr.innerHTML = `
-            <td>
-                <div style="font-weight:600; color:var(--text-main);">${isTransfer ? '<i class="fa-solid fa-right-left" style="color:var(--accent); margin-right:6px;"></i>' : ''}${esc(t.descricao)}</div>
-                <div style="font-size:11.5px; color:var(--text-sec); margin-top:2px;">
-                    ${isTransfer ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10.5px;">⇄ Transf. Interna (não soma)</span> ' : ''}${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}${recTag}
+            <td class="tx-desc-cell">
+                <div class="tx-row-head">
+                    <span class="tx-icon-pill ${isTransfer ? 'transfer' : 'expense'}"><i class="fa-solid fa-${isTransfer ? 'right-left' : 'arrow-trend-down'}"></i></span>
+                    <div style="min-width:0; flex:1;">
+                        <div class="tx-desc-title" title="${esc(t.descricao)}">${esc(t.descricao)}</div>
+                        <div class="tx-submeta">
+                            ${isTransfer ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10px;">⇄ Transf. Interna</span>' : ''}
+                            <span>${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}${recTag}</span>
+                        </div>
+                    </div>
                 </div>
             </td>
+            <td class="sensitive-val tx-amount-cell" style="color:${isTransfer ? 'var(--text-sec)' : 'var(--error)'};">${isTransfer ? '⇄ ' : '- '}${formatMoney(t.valor)}</td>
             <td><span class="tag ${isTransfer ? 'tag-transfer' : ''}">${esc(isTransfer ? 'Transferência Interna' : t.categoria)}</span></td>
             <td>${formatDate(t.data)}</td>
             <td><span class="status-badge ${stClass}">${esc(isTransfer ? 'Interna' : st)}</span></td>
-            <td class="sensitive-val" style="color:${isTransfer ? 'var(--text-sec)' : 'var(--error)'}; font-weight:700;">${isTransfer ? '⇄ ' : ''}${formatMoney(t.valor)}</td>
             <td>
                 <button class="action-btn" onclick="toggleTxInternalTransfer('${esc(t.id)}')" title="${isTransfer ? 'Voltar a somar como despesa' : 'Marcar como transferência entre minhas contas'}"><i class="fa-solid fa-right-left"></i></button>
                 ${st === 'Pendente' && !isTransfer ? `<button class="action-btn success" onclick="confirmTransaction('${esc(t.id)}')" title="Marcar como paga"><i class="fa-solid fa-check"></i></button>` : ''}
@@ -5189,11 +5214,27 @@ async function updateNotifications() {
 function setupSpotlightEffects() {
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     document.addEventListener('pointermove', e => {
-        const target = e.target.closest('.card, .bank-card, .exec-banner');
+        if (e.pointerType && e.pointerType !== 'mouse') return;
+        const target = e.target.closest('.card, .bank-card, .exec-banner, .quick-action-btn');
         if (!target) return;
         const rect = target.getBoundingClientRect();
-        target.style.setProperty('--mouse-x', (e.clientX - rect.left) + 'px');
-        target.style.setProperty('--mouse-y', (e.clientY - rect.top) + 'px');
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        target.style.setProperty('--mouse-x', x + 'px');
+        target.style.setProperty('--mouse-y', y + 'px');
+
+        if (target.classList.contains('kpi-card') || target.classList.contains('quick-action-btn')) {
+            const rx = ((y / rect.height) - 0.5) * -4;
+            const ry = ((x / rect.width) - 0.5) * 4;
+            target.style.transform = `perspective(700px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateY(-3px)`;
+        }
+    }, { passive: true });
+
+    document.addEventListener('pointerout', e => {
+        const target = e.target.closest('.kpi-card, .quick-action-btn');
+        if (target && !target.contains(e.relatedTarget)) {
+            target.style.transform = '';
+        }
     }, { passive: true });
 }
 

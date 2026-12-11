@@ -26,6 +26,7 @@ function setCors(req, res) {
         res.setHeader('Access-Control-Allow-Origin', allowedList[0] || sameOriginHttps || 'https://zamblma.github.io');
     }
     res.setHeader('Vary', 'Origin');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 }
@@ -210,6 +211,7 @@ export default async function handler(req, res) {
         // 0. Se solicitado (?refresh=1), dispara coleta real no banco via PATCH /items/{id}
         let refreshStatus = 'not_requested';
         let refreshMessage = '';
+        let prevUpdatedAt = null;
         if (wantRefresh) {
             try {
                 const patchRes = await fetch(`https://api.pluggy.ai/items/${encodeURIComponent(itemId)}`, {
@@ -218,6 +220,7 @@ export default async function handler(req, res) {
                     body: '{}'
                 });
                 const patchBody = await patchRes.json().catch(() => ({}));
+                if (patchBody?.lastUpdatedAt) prevUpdatedAt = patchBody.lastUpdatedAt;
                 if (patchRes.ok) {
                     refreshStatus = 'triggered';
                 } else if (patchRes.status === 409) {
@@ -236,17 +239,23 @@ export default async function handler(req, res) {
             }
         }
 
-        // 1. Dados da instituição (Item) — se disparou refresh, aguarda até ~4.5s para ver se já concluiu
+        // 1. Dados da instituição (Item) — quando dispara refresh, aguarda 1.5s ANTES da 1ª checagem
+        //    para dar tempo do worker da Pluggy mudar o status para UPDATING e atualizar saldo/extrato!
         let itemData = null;
         const maxChecks = refreshStatus === 'triggered' ? 4 : 1;
         for (let attempt = 0; attempt < maxChecks; attempt++) {
-            if (attempt > 0) await new Promise(r => setTimeout(r, 1500));
+            if (refreshStatus === 'triggered' || attempt > 0) {
+                await new Promise(r => setTimeout(r, 1500));
+            }
             const itemRes = await fetch(`https://api.pluggy.ai/items/${encodeURIComponent(itemId)}`, { headers });
             itemData = await itemRes.json();
             if (!itemRes.ok) {
                 return res.status(itemRes.status).json({ error: 'Item Pluggy não encontrado.', details: itemData });
             }
-            if (itemData.status !== 'UPDATING' && itemData.status !== 'WAITING_USER_INPUT') break;
+            const finishedWithNewTimestamp = itemData.status !== 'UPDATING' &&
+                itemData.status !== 'WAITING_USER_INPUT' &&
+                (!prevUpdatedAt || itemData.lastUpdatedAt !== prevUpdatedAt);
+            if (refreshStatus !== 'triggered' || finishedWithNewTimestamp) break;
         }
 
         // 2. Contas bancárias (BANK) e Cartões de Crédito (CREDIT)
@@ -319,6 +328,9 @@ export default async function handler(req, res) {
                 institution: accBankName,
                 name: acc.marketingName || acc.name || acc.type,
                 type: acc.type,
+                balance: parseFloat(acc.balance) || 0,
+                automaticallyInvestedBalance: parseFloat(acc.bankData?.automaticallyInvestedBalance) || 0,
+                accountUpdatedAt: acc.updatedAt || null,
                 endpoint: usedEndpoint,
                 httpStatus: lastStatus,
                 txCount: accValidCount,
@@ -336,6 +348,8 @@ export default async function handler(req, res) {
             subtype: acc.subtype,
             number: acc.number || '',
             balance: parseFloat(acc.balance) || 0,
+            automaticallyInvestedBalance: parseFloat(acc.bankData?.automaticallyInvestedBalance) || 0,
+            accountUpdatedAt: acc.updatedAt || null,
             creditLimit: acc.creditData?.creditLimit ?? null,
             availableCreditLimit: acc.creditData?.availableCreditLimit ?? null,
             balanceCloseDate: acc.creditData?.balanceCloseDate ?? null,
@@ -346,6 +360,9 @@ export default async function handler(req, res) {
             ? `${itemData.error.code || 'ERROR'}: ${itemData.error.message || ''}`.trim()
             : null;
 
+        const stillUpdating = itemData.status === 'UPDATING' ||
+            (refreshStatus === 'triggered' && !!prevUpdatedAt && itemData.lastUpdatedAt === prevUpdatedAt);
+
         return res.status(200).json({
             ok: true,
             itemId,
@@ -354,7 +371,7 @@ export default async function handler(req, res) {
             status: itemData.status || 'UPDATED',
             executionStatus: itemData.executionStatus || '',
             itemError: itemErrorMsg,
-            updating: itemData.status === 'UPDATING',
+            updating: stillUpdating,
             refreshStatus,
             refreshMessage,
             lastUpdatedAt: itemData.lastUpdatedAt || new Date().toISOString(),
