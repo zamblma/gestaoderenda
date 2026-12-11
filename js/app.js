@@ -4931,7 +4931,7 @@ function toggleAiCopilot(forceOpen) {
         if (!aiChatInitialized) {
             aiChatInitialized = true;
             appendAiMessage(
-                'Olá! Sou o **Aureon Copilot** — seu assistente financeiro 100% gratuito e privado.\n\nVocê pode me perguntar ou simular cenários reais, por exemplo:\n• "Irei receber 740 + 600 de 13º e salário"\n• "Posso gastar R$ 250 hoje?"\n• "Qual foi meu maior gasto?"\n• "Quanto gastei com alimentação ou PIX?"',
+                'Olá! Sou o **Aureon Copilot** — seu assistente financeiro 100% gratuito e privado.\n\nVocê pode me perguntar ou simular cenários reais, por exemplo:\n• "Vou receber R$ 1.500 de renda extra"\n• "Posso gastar R$ 200 hoje?"\n• "Qual foi meu maior gasto?"\n• "Quanto gastei com alimentação ou PIX?"',
                 'bot'
             );
         }
@@ -5294,7 +5294,7 @@ function answerWithLocalFinancialBrain(question, snap) {
             `• Limite sugerido hoje: **${formatMoney(Math.max(0, snap.dailyAllowance))}/dia**`,
             '',
             'Você pode testar frases como:',
-            '• "Irei receber 740 + 600 de salário"',
+            '• "Vou receber R$ 1.500 de renda extra"',
             '• "Posso gastar R$ 200 hoje?" ou "Parcelar 900 em 3x"',
             '• "Qual foi meu maior gasto?" ou "Quanto gastei com mercado?"'
         ].join('\n'),
