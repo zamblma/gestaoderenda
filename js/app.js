@@ -204,6 +204,39 @@ function resolveBankName(rawInstituicao, accountLabel = '') {
     return rawStr || accStr || 'Banco';
 }
 
+const BANK_SVG_LOGOS = {
+    'PicPay': '<svg viewBox="0 0 28 28" fill="none"><rect x="4" y="4" width="12.5" height="12.5" rx="3.2" stroke="#fff" stroke-width="2.3"/><rect x="13" y="13" width="10.5" height="10.5" rx="2.6" fill="#fff"/><path d="M9.5 8.2v4.6M7.2 10.5h4.6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>',
+    'Santander': '<svg viewBox="0 0 28 28" fill="none"><path d="M14.2 5.2c1.2 2.4 3.4 3.8 3.4 6.6 0 1.8-1 3-2.2 3.8.5-1.1.3-2.4-.7-3.4-1.3-1.4-2.8-2.6-2.8-4.7 0-.9.4-1.7.9-2.3.5 0 1 0 1.4 0Z" fill="#fff"/><path d="M9.5 11.4c-.9 1.3-1.5 2.6-1.5 4.2 0 3.3 2.7 5.7 6 5.7s6-2.4 6-5.7c0-1.6-.6-2.9-1.5-4.1-.2 2.4-2 4.1-4.5 4.1s-4.3-1.7-4.5-4.2Z" fill="#fff"/></svg>',
+    'Itaú': '<svg viewBox="0 0 28 28" fill="none"><rect x="3" y="3" width="22" height="22" rx="6" fill="#003399" fill-opacity="0.35"/><text x="14" y="18.2" text-anchor="middle" fill="#FFEB3B" font-family="Plus Jakarta Sans,Inter,sans-serif" font-weight="800" font-size="10.5" letter-spacing="-0.4">Itaú</text></svg>',
+    'Nubank': '<svg viewBox="0 0 28 28" fill="none"><path d="M5.5 19V11.8c0-2.1 1.4-3.4 3.2-3.4 1.9 0 3.2 1.3 3.2 3.4V19" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/><path d="M16.1 9v7.2c0 2.1 1.4 3.4 3.2 3.4 1.9 0 3.2-1.3 3.2-3.4V9" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>',
+    'Banco Inter': '<svg viewBox="0 0 28 28" fill="none"><circle cx="14" cy="7.5" r="2.1" fill="#fff"/><path d="M14 11.5v9.2M8.5 14.5c1.5-1.5 3.3-2.2 5.5-2.2s4 .7 5.5 2.2" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    'Bradesco': '<svg viewBox="0 0 28 28" fill="none"><path d="M6.5 18.5c1.8-4.5 4.6-6.8 7.5-6.8s5.7 2.3 7.5 6.8" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="M9.5 20.5c1.3-3 2.8-4.5 4.5-4.5s3.2 1.5 4.5 4.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><path d="M14 7v14" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>',
+    'Banco do Brasil': '<svg viewBox="0 0 28 28" fill="none"><path d="M14 4.5 22 10l-8 5.5L6 10l8-5.5Z" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 12.5 22 18l-8 5.5L6 18l8-5.5Z" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg>',
+    'Caixa': '<svg viewBox="0 0 28 28" fill="none"><path d="M7 7.5 14 14l-7 6.5" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 7.5 14 14l7 6.5" stroke="#F97316" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    'C6 Bank': '<svg viewBox="0 0 28 28" fill="none"><text x="14" y="18.5" text-anchor="middle" fill="#fff" font-family="Plus Jakarta Sans,Inter,sans-serif" font-weight="800" font-size="13" letter-spacing="-0.8">C6</text></svg>',
+    'Mercado Pago': '<svg viewBox="0 0 28 28" fill="none"><ellipse cx="14" cy="14" rx="9.5" ry="6.5" stroke="#fff" stroke-width="2.1"/><path d="M8.5 14.2c1.8-1.8 3.6-1.8 5.5 0s3.7 1.8 5.5 0" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/></svg>',
+    'PagBank': '<svg viewBox="0 0 28 28" fill="none"><circle cx="14" cy="14" r="8.2" stroke="#fff" stroke-width="2.2"/><circle cx="14" cy="14" r="3.6" fill="#FDE047"/></svg>',
+    'XP Investimentos': '<svg viewBox="0 0 28 28" fill="none"><text x="14" y="18.5" text-anchor="middle" fill="#fff" font-family="Plus Jakarta Sans,Inter,sans-serif" font-weight="900" font-size="13" letter-spacing="-0.6">XP</text></svg>',
+    'BTG Pactual': '<svg viewBox="0 0 28 28" fill="none"><text x="14" y="17.8" text-anchor="middle" fill="#fff" font-family="Plus Jakarta Sans,Inter,sans-serif" font-weight="800" font-size="10.2" letter-spacing="0.4">BTG</text></svg>',
+    'Sicredi': '<svg viewBox="0 0 28 28" fill="none"><path d="M14 5v18M5 14h18M7.6 7.6l12.8 12.8M20.4 7.6 7.6 20.4" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>',
+    'Sicoob': '<svg viewBox="0 0 28 28" fill="none"><path d="M14 5.5 22.5 20.5h-17L14 5.5Z" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 11.5 18 18.5h-8l4-7Z" fill="#A3E635"/></svg>',
+    'Neon': '<svg viewBox="0 0 28 28" fill="none"><path d="M8 20V8l12 12V8" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    'Next': '<svg viewBox="0 0 28 28" fill="none"><text x="14" y="17.5" text-anchor="middle" fill="#fff" font-family="Plus Jakarta Sans,Inter,sans-serif" font-weight="800" font-size="9.5">next</text></svg>',
+    'Will Bank': '<svg viewBox="0 0 28 28" fill="none"><path d="M5.5 9.5 9.2 19.5 14 11.5l4.8 8 3.7-10" stroke="#18181B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    'Cora': '<svg viewBox="0 0 28 28" fill="none"><path d="M19.5 10.2a6.5 6.5 0 1 0 0 7.6" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/></svg>',
+    'Stone': '<svg viewBox="0 0 28 28" fill="none"><path d="M19 9.5c-1.4-1.3-3.5-1.6-5.5-1.2-2.6.5-4.2 2.2-3.8 4.1.4 1.8 2.4 2.3 5 2.7 2.8.4 4.4 1.4 4.4 3.3 0 2.2-2.3 3.7-5.4 3.7-2.2 0-4-.7-5.2-1.8" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>',
+    'Binance': '<svg viewBox="0 0 28 28" fill="none"><path d="M14 5.5 18.5 10 14 14.5 9.5 10 14 5.5Z" fill="#fff"/><path d="M14 13.5 18.5 18 14 22.5 9.5 18 14 13.5Z" fill="#fff" fill-opacity="0.7"/><circle cx="6.5" cy="14" r="2" fill="#fff"/><circle cx="21.5" cy="14" r="2" fill="#fff"/></svg>',
+    'Wise': '<svg viewBox="0 0 28 28" fill="none"><path d="M7 9h14l-4 5 4 5H7l4-5-4-5Z" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg>',
+    'Nomad': '<svg viewBox="0 0 28 28" fill="none"><path d="M14 5 21 14l-7 9-7-9 7-9Z" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><circle cx="14" cy="14" r="2.2" fill="#fff"/></svg>'
+};
+
+function getBankLogoHTML(rawInstituicao, accountLabel = '', size = 'md') {
+    const { name, brand } = getBankBrandInfo(rawInstituicao, accountLabel);
+    const svg = BANK_SVG_LOGOS[name] || `<span class="bank-logo-abbr">${esc(brand.abbr)}</span>`;
+    const cls = size === 'xs' ? 'bank-logo-mini' : 'bank-logo-badge';
+    return `<div class="${cls}" style="background:${brand.gradient};" title="${esc(name)}">${svg}</div>`;
+}
+
 function getBankBrandInfo(rawInstituicao, accountLabel = '') {
     const resolvedName = resolveBankName(rawInstituicao, accountLabel);
     const brand = BANK_BRANDS[resolvedName] || {
@@ -1733,7 +1766,7 @@ async function renderDashboard() {
             div.className = 'bank-mini-card';
             div.onclick = () => navigate('bancos', document.querySelector('[data-page="bancos"]'));
             div.innerHTML = `
-                <div class="bank-logo-badge" style="background:${brand.gradient};">${esc(brand.abbr)}</div>
+                ${getBankLogoHTML(b.instituicao, b.agenciaConta, 'md')}
                 <div style="min-width:0; flex:1;">
                     <div style="font-size:13px; font-weight:700; color:var(--text-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(bankDisplayName)}</div>
                     <div style="font-size:11px; color:var(--text-sec);">${esc(b.tipoConta || 'Conta')}</div>
@@ -1792,6 +1825,7 @@ async function renderDashboard() {
                             <div style="min-width:0; flex:1;">
                                 <div class="tx-desc-title" title="${esc(t.descricao)}">${esc(t.descricao)}</div>
                                 <div class="tx-submeta">
+                                    ${t.conta ? getBankLogoHTML(t.conta, '', 'xs') : ''}
                                     <span>${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}</span>
                                     ${isTransfer ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10px;">Não soma</span>' : ''}
                                 </div>
@@ -1935,16 +1969,22 @@ async function renderBancos() {
                 ? 'status-warning'
                 : 'status-success';
         const balanceLabel = isCard ? 'Fatura Atual' : 'Saldo Sincronizado';
+        const totalUsedNote = (isCard && b.totalUsedCredit && Math.abs(b.totalUsedCredit - (parseFloat(b.saldo) || 0)) >= 0.5)
+            ? ` · Usado total: ${formatMoney(b.totalUsedCredit)}`
+            : '';
+        const availNote = (isCard && typeof b.availableCreditLimit === 'number')
+            ? ` · Disp.: ${formatMoney(b.availableCreditLimit)}`
+            : '';
         const cardExtra = (isCard && b.creditLimit)
-            ? `<div style="font-size:11px; color:var(--text-sec); margin-top:3px;">Limite: ${formatMoney(b.creditLimit)}${b.balanceDueDate ? ' · Venc. ' + formatDate(b.balanceDueDate) : ''}</div>`
+            ? `<div style="font-size:11px; color:var(--text-sec); margin-top:3px; line-height:1.4;">Limite: ${formatMoney(b.creditLimit)}${availNote}${b.balanceDueDate ? ' · Venc. ' + formatDate(b.balanceDueDate) : ''}${totalUsedNote}</div>`
             : (!isCard && parseFloat(b.automaticallyInvestedBalance) > 0)
-                ? `<div style="font-size:11px; color:var(--success); margin-top:3px;">+ ${formatMoney(b.automaticallyInvestedBalance)} em aplicação automática</div>`
+                ? `<div style="font-size:11px; color:var(--success); margin-top:3px;">Aplicação automática: ${formatMoney(b.automaticallyInvestedBalance)}</div>`
                 : '';
         card.innerHTML = `
             <div class="bank-card-accent" style="background:${brand.gradient};"></div>
             <div class="bank-card-header">
                 <div class="bank-card-identity">
-                    <div class="bank-logo-badge" style="background:${brand.gradient};">${esc(brand.abbr)}</div>
+                    ${getBankLogoHTML(b.instituicao, b.agenciaConta, 'md')}
                     <div class="bank-card-title-wrap">
                         <strong>${esc(bankDisplayName)}</strong>
                         <span title="${esc(b.tipoConta)} · ${esc(b.agenciaConta || 'Conta API')}">${esc(b.tipoConta)} · ${esc(b.agenciaConta || 'Conta API')}</span>
@@ -2253,6 +2293,8 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
                 saldo: newBalance,
                 automaticallyInvestedBalance: parseFloat(acc.automaticallyInvestedBalance) || 0,
                 creditLimit: acc.creditLimit ?? null,
+                availableCreditLimit: acc.availableCreditLimit ?? null,
+                totalUsedCredit: acc.totalUsedCredit ?? null,
                 balanceDueDate: acc.balanceDueDate ? String(acc.balanceDueDate).split('T')[0] : null,
                 apiKey: itemId,
                 pluggyItemId: itemId,
@@ -2296,6 +2338,10 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
             const catInfo = autoCategorize(safeDesc, tipo);
             const finalStatus = isFutureDateIso(tx.data) ? 'Pendente' : (tx.status || 'Confirmado');
             const txBankName = String(resolveBankName(tx.institution || data.institution, tx.accountName || '')).slice(0, 78);
+            const isAutoIgnored = !!tx.ignorarNosTotais;
+            const finalCategory = isAutoIgnored
+                ? 'Transferência Interna'
+                : (tx.suggestedCategory || (tx.accountType === 'CREDIT' && catInfo.cat === 'Outros' ? 'Cartão' : catInfo.cat));
             try {
                 await upsertDoc('transactions', {
                     tipo,
@@ -2303,11 +2349,12 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
                     descricao: safeDesc,
                     valor: Number(tx.valor),
                     data: tx.data,
-                    categoria: tx.accountType === 'CREDIT' && catInfo.cat === 'Outros' ? 'Cartão' : catInfo.cat,
+                    categoria: finalCategory,
                     conta: txBankName,
                     metodo: tx.metodo || 'Open Finance',
                     recorrencia: 'Única',
                     status: finalStatus,
+                    ignorarNosTotais: isAutoIgnored,
                     source: 'Pluggy Open Finance',
                     pluggyTxId: tx.pluggyTxId || ''
                 });
@@ -2338,11 +2385,14 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
         if (Array.isArray(data.diagnostics)) {
             data.diagnostics.forEach(d => {
                 const newestStr = d.newestDate ? formatDate(d.newestDate) : 'nenhum';
-                const balStr = typeof d.balance === 'number' ? ` · Saldo Pluggy: ${formatMoney(d.balance)}` : '';
-                const autoInvStr = d.automaticallyInvestedBalance > 0 ? ` (+ ${formatMoney(d.automaticallyInvestedBalance)} aplic. auto)` : '';
+                const balLabel = d.type === 'CREDIT' ? 'Fatura' : 'Saldo';
+                const balStr = typeof d.balance === 'number' ? ` · ${balLabel}: ${formatMoney(d.balance)}` : '';
+                const billInfo = (d.type === 'CREDIT' && d.billSource) ? ` (${d.billSource}${d.billsCount ? `, ${d.billsCount} fatura(s)` : ''})` : '';
+                const usedStr = (d.type === 'CREDIT' && d.totalUsedCredit && Math.abs(d.totalUsedCredit - d.balance) >= 0.5) ? ` · Limite usado: ${formatMoney(d.totalUsedCredit)}` : '';
+                const autoInvStr = d.automaticallyInvestedBalance > 0 ? ` · Aplic. auto: ${formatMoney(d.automaticallyInvestedBalance)}` : '';
                 const errPart = d.error ? ` · ERRO: ${d.error}` : '';
                 appendApiLog(
-                    `↳ ${d.institution} (${d.name}): ${d.endpoint.toUpperCase()} HTTP ${d.httpStatus}${balStr}${autoInvStr} · ${d.txCount} lançamento(s) · Mais recente: ${newestStr}${errPart}`,
+                    `↳ ${d.institution} (${d.name}): ${d.endpoint.toUpperCase()} HTTP ${d.httpStatus}${balStr}${billInfo}${usedStr}${autoInvStr} · ${d.txCount} lançamento(s) · Mais recente: ${newestStr}${errPart}`,
                     d.error ? 'err' : 'info'
                 );
             });
@@ -3200,6 +3250,7 @@ async function renderReceitas() {
                     <div style="min-width:0; flex:1;">
                         <div class="tx-desc-title" title="${esc(t.descricao)}">${esc(t.descricao)}</div>
                         <div class="tx-submeta">
+                            ${t.conta ? getBankLogoHTML(t.conta, '', 'xs') : ''}
                             ${isTransfer
                                 ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10px;">⇄ Transf. Interna</span>'
                                 : `<span class="tag ${cls === 'Passiva' ? 'tag-passive' : 'tag-active'}" style="padding:1px 6px; font-size:10px;">${cls}</span>`}
@@ -3303,6 +3354,7 @@ async function renderDespesas() {
                     <div style="min-width:0; flex:1;">
                         <div class="tx-desc-title" title="${esc(t.descricao)}">${esc(t.descricao)}</div>
                         <div class="tx-submeta">
+                            ${t.conta ? getBankLogoHTML(t.conta, '', 'xs') : ''}
                             ${isTransfer ? '<span class="tag tag-transfer" style="padding:1px 6px; font-size:10px;">⇄ Transf. Interna</span>' : ''}
                             <span>${esc(t.conta || 'Manual')} · ${esc(t.metodo || 'PIX')}${recTag}</span>
                         </div>
@@ -3779,12 +3831,18 @@ async function renderConfig() {
     const banks = await loadBanks();
     const banksList = document.getElementById('configConnectedBanksList');
     if (banksList) {
-        banksList.innerHTML = banks.map(b => `
+        banksList.innerHTML = banks.map(b => {
+            const { name } = getBankBrandInfo(b.instituicao, b.agenciaConta);
+            return `
             <div class="toggle-row">
-                <div class="toggle-row-text"><strong>${esc(b.instituicao)}</strong><span>${esc(b.tipoConta)} · ${esc(b.metodo)}</span></div>
+                <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                    ${getBankLogoHTML(b.instituicao, b.agenciaConta, 'xs')}
+                    <div class="toggle-row-text"><strong>${esc(name)}</strong><span>${esc(b.tipoConta)} · ${esc(b.metodo)}</span></div>
+                </div>
                 <span class="status-badge status-success">Ativa</span>
             </div>
-        `).join('') || '<p class="subtitle">Nenhuma conta conectada.</p>';
+        `;
+        }).join('') || '<p class="subtitle">Nenhuma conta conectada.</p>';
     }
 }
 
@@ -4658,7 +4716,7 @@ async function renderCashflowAnalysisModal() {
                 const net = stats.inReal - stats.outReal;
                 return `
                     <tr>
-                        <td><strong>${esc(bankName)}</strong></td>
+                        <td><div style="display:flex; align-items:center; gap:8px;">${getBankLogoHTML(bankName, '', 'xs')}<strong>${esc(bankName)}</strong></div></td>
                         <td style="color:var(--success); font-weight:600;">${formatMoney(stats.inReal)}</td>
                         <td style="color:var(--error); font-weight:600;">${formatMoney(stats.outReal)}</td>
                         <td style="color:var(--accent);">${formatMoney(stats.transfer)}</td>
@@ -5265,11 +5323,30 @@ function setupKeyboardShortcuts() {
     if (unlockPwd) unlockPwd.addEventListener('keydown', e => { if (e.key === 'Enter') unlockSession(); });
 }
 
+function setupMobileGestures() {
+    const sb = document.getElementById('appSidebar');
+    if (!sb) return;
+    let startX = 0;
+    let startY = 0;
+    sb.addEventListener('touchstart', e => {
+        if (!sb.classList.contains('open') || !e.touches.length) return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+    }, { passive: true });
+    sb.addEventListener('touchend', e => {
+        if (!sb.classList.contains('open') || !e.changedTouches.length) return;
+        const dx = e.changedTouches[0].clientX - startX;
+        const dy = Math.abs(e.changedTouches[0].clientY - startY);
+        if (dx < -55 && dy < 70) toggleSidebar(false);
+    }, { passive: true });
+}
+
 /* ---------- INIT ---------- */
 applyPreferencesUI();
 updatePeriodLabel();
 chartDefaults();
 setupSpotlightEffects();
+setupMobileGestures();
 setupKeyboardShortcuts();
 setupInactivityAutoLock();
 fetchLiveMarketData();

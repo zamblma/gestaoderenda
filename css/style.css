@@ -1168,9 +1168,9 @@ h2 {
 }
 
 .bank-logo-badge {
-    width: 40px;
-    height: 40px;
-    border-radius: 11px;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1178,7 +1178,40 @@ h2 {
     font-size: 13.5px;
     color: #fff;
     flex-shrink: 0;
-    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.25);
+    box-shadow: 0 6px 16px -3px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    overflow: hidden;
+}
+
+.bank-logo-badge svg {
+    width: 26px;
+    height: 26px;
+    display: block;
+}
+
+.bank-logo-mini {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 8px;
+    color: #fff;
+    flex-shrink: 0;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    vertical-align: middle;
+}
+
+.bank-logo-mini svg {
+    width: 13px;
+    height: 13px;
+    display: block;
+}
+
+.bank-logo-abbr {
+    line-height: 1;
+    letter-spacing: -0.3px;
 }
 
 /* Connected Bank Full Card */
@@ -3232,17 +3265,84 @@ tbody tr:hover .tx-icon-pill {
     .exec-networth-val { font-size: 26px; }
     .kpi-value { font-size: 21px; }
 
-    .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
-    .grid-3, .grid-2, .exec-banner, .benchmarks-strip, .form-row, .sim-result-grid, .quick-actions-grid, .checklist-grid, .rule503020-grid, .onboarding-choices {
+    .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .grid-3, .grid-2, .exec-banner, .benchmarks-strip, .form-row, .sim-result-grid, .checklist-grid, .rule503020-grid, .onboarding-choices {
         grid-template-columns: minmax(0, 1fr);
         gap: 12px;
         margin-bottom: 16px;
     }
     .banks-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 
-    .quick-action-btn {
-        padding: 13px 14px;
+    /* Mobile Touch Polish — Zero Tap Delay & Native Feel */
+    button, a, .card, .bank-mini-card, .quick-action-btn, .nav-item, .checklist-item {
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
     }
+
+    /* Compact 3-column Quick Actions Bar on Mobile (estilo app bancário) */
+    .quick-actions-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 14px;
+    }
+    .quick-action-btn {
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        padding: 12px 8px;
+        gap: 7px;
+        border-radius: 14px;
+    }
+    .quick-action-btn:active {
+        transform: scale(0.95);
+    }
+    .quick-action-icon {
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        font-size: 15px;
+    }
+    .quick-action-text strong {
+        font-size: 11.8px;
+        line-height: 1.2;
+    }
+    .quick-action-text span {
+        display: none;
+    }
+
+    /* Horizontal Snap-Scroll Banks Strip on Mobile (estilo Apple Wallet / Nubank) */
+    .banks-strip-grid {
+        display: flex;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        -webkit-overflow-scrolling: touch;
+        gap: 10px;
+        padding-bottom: 6px;
+        scrollbar-width: none;
+    }
+    .banks-strip-grid::-webkit-scrollbar {
+        display: none;
+    }
+    .bank-mini-card {
+        flex: 0 0 225px;
+        scroll-snap-align: start;
+        padding: 12px;
+    }
+    .bank-mini-card:active {
+        transform: scale(0.97);
+    }
+
+    /* Compact 2x2 KPI Cards on Mobile */
+    .kpi-card {
+        padding: 14px 13px;
+        gap: 6px;
+        border-radius: 15px;
+    }
+    .kpi-title { font-size: 10px; letter-spacing: 0.4px; }
+    .kpi-icon { width: 32px; height: 32px; font-size: 13px; border-radius: 9px; }
+    .kpi-value { font-size: 18px; }
+    .kpi-trend { font-size: 11px; }
 
     .filter-pills {
         width: 100%;
@@ -3271,8 +3371,8 @@ tbody tr:hover .tx-icon-pill {
         margin: 0 -4px;
         padding: 0 4px;
     }
-    th { padding: 10px 10px; font-size: 10.5px; }
-    td { padding: 11px 10px; font-size: 12.5px; }
+    th { padding: 10px 9px; font-size: 10px; }
+    td { padding: 10px 9px; font-size: 12.5px; }
 
     /* Calendário adaptado a telas estreitas */
     .calendar-grid { gap: 3px; }
@@ -3293,28 +3393,29 @@ tbody tr:hover .tx-icon-pill {
     }
 
     .toast-container {
-        bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(84px + env(safe-area-inset-bottom, 0px));
         left: 12px;
         right: 12px;
         max-width: none;
     }
 
-    /* Barra inferior fixa estilo App Nativo */
+    /* Floating Glassmorphic Bottom Nav Dock */
     .mobile-bottom-nav {
         display: grid;
         grid-template-columns: repeat(5, 1fr);
         align-items: center;
         position: fixed;
-        left: 0;
-        right: 0;
-        bottom: 0;
+        left: 10px;
+        right: 10px;
+        bottom: max(10px, env(safe-area-inset-bottom, 0px));
         z-index: 105;
         background: var(--bg-elevated);
-        backdrop-filter: blur(20px);
-        -webkit-backdrop-filter: blur(20px);
-        border-top: 1px solid var(--border-color);
-        padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
-        box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.28);
+        backdrop-filter: blur(24px);
+        -webkit-backdrop-filter: blur(24px);
+        border: 1px solid var(--border-strong);
+        border-radius: 22px;
+        padding: 6px 8px;
+        box-shadow: 0 14px 36px -6px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.10);
     }
 
     .mob-nav-item {
@@ -3327,11 +3428,16 @@ tbody tr:hover .tx-icon-pill {
         justify-content: center;
         gap: 3px;
         padding: 6px 2px;
-        font-size: 10.5px;
+        font-size: 10px;
         font-weight: 600;
         cursor: pointer;
-        border-radius: 10px;
-        transition: color 0.18s;
+        border-radius: 14px;
+        position: relative;
+        transition: color 0.18s, transform 0.16s, background 0.18s;
+    }
+
+    .mob-nav-item:active {
+        transform: scale(0.9);
     }
 
     .mob-nav-item i {
@@ -3340,44 +3446,50 @@ tbody tr:hover .tx-icon-pill {
 
     .mob-nav-item.active {
         color: var(--accent);
+        background: rgba(56, 189, 248, 0.12);
     }
 
     .mob-nav-add {
-        width: 46px;
-        height: 46px;
-        margin: -18px auto 0;
-        border-radius: 50%;
+        width: 48px;
+        height: 48px;
+        margin: -22px auto 0;
+        border-radius: 16px;
         border: 3px solid var(--bg-main);
         background: linear-gradient(135deg, var(--accent), var(--indigo));
         color: #fff;
-        font-size: 18px;
+        font-size: 19px;
         display: flex;
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        box-shadow: 0 8px 20px -4px var(--accent-glow);
-        transition: transform 0.18s;
+        box-shadow: 0 10px 24px -4px var(--accent-glow);
+        transition: transform 0.18s var(--ease-out);
     }
 
     .mob-nav-add:active {
-        transform: scale(0.92);
+        transform: scale(0.9) rotate(45deg);
     }
 }
 
 @media (max-width: 600px) {
     .hide-xs { display: none !important; }
 
-    /* Modais estilo Bottom-Sheet no celular */
+    /* Modais estilo Bottom-Sheet fluido no celular */
     .modal-overlay {
         align-items: flex-end;
         padding: 0;
     }
     .modal {
         max-width: 100% !important;
-        border-radius: 22px 22px 0 0;
+        border-radius: 24px 24px 0 0;
         max-height: 90dvh;
-        padding: 22px 18px calc(22px + env(safe-area-inset-bottom, 0px));
+        padding: 22px 16px calc(22px + env(safe-area-inset-bottom, 0px));
         border-bottom: none;
+        animation: sheetUp 0.28s var(--ease-out);
+    }
+    @keyframes sheetUp {
+        from { opacity: 0.4; transform: translateY(36px); }
+        to { opacity: 1; transform: translateY(0); }
     }
     #authOverlay {
         align-items: center;
@@ -3390,11 +3502,9 @@ tbody tr:hover .tx-icon-pill {
 }
 
 @media (max-width: 420px) {
-    .grid-4 {
-        grid-template-columns: minmax(0, 1fr);
-    }
+    .kpi-value { font-size: 16.5px; }
     .period-nav span {
-        min-width: 66px;
+        min-width: 64px;
         font-size: 11px;
     }
 }

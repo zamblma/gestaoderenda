@@ -1,4 +1,4 @@
-// Vercel Serverless Function — Puxa contas, saldos, faturas de cartão e extratos da Pluggy
+// Vercel Serverless Function — Puxa contas, saldos ao vivo, faturas (/bills) e extratos (/v2/transactions) da Pluggy
 // Endpoint: GET /api/pluggy-sync?itemId=<ITEM_ID>&days=60&refresh=1
 
 function setCors(req, res) {
@@ -49,11 +49,20 @@ async function getPluggyApiKey() {
     return authData.apiKey;
 }
 
+function normalizeText(s) {
+    return String(s || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, ' ')
+        .replace(/[^a-z0-9 ]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
 function resolveInstitutionFromText(primaryText, fallbackText) {
-    const normalize = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
     const isAggregator = s => /meupluggy|pluggy|open finance|open banking/.test(s);
-    const p = normalize(primaryText);
-    const f = normalize(fallbackText);
+    const p = normalizeText(primaryText);
+    const f = normalizeText(fallbackText);
     const hay = `${p} ${f}`;
 
     const rules = [
@@ -135,11 +144,52 @@ function buildTxDescription(tx) {
     if (counterparty && base.length <= 28 && !base.toLowerCase().includes(counterparty.toLowerCase().slice(0, 10))) {
         base = `${base} — ${counterparty.trim()}`;
     }
+    const instNum = tx.creditCardMetadata?.installmentNumber;
+    const instTot = tx.creditCardMetadata?.totalInstallments;
+    if (instNum && instTot && instTot > 1 && !base.includes(`${instNum}/${instTot}`)) {
+        base = `${base} (${instNum}/${instTot})`;
+    }
     return base.slice(0, 175);
 }
 
+function isCardBillPaymentDescription(desc) {
+    const n = normalizeText(desc);
+    if (!n) return false;
+    if (/estorno|reembolso|cashback|devolucao|cancelamento|credito de compra/.test(n)) return false;
+    return /pagamento de fatura|pagamento fatura|pgto fatura|pagto fatura|pagamento recebido|pagamento efetuado|inclusao de pagamento|fatura paga|quitacao fatura|pagamento cartao/.test(n);
+}
+
+async function fetchLiveAccountBalance(accId, headers) {
+    try {
+        const res = await fetch(`https://api.pluggy.ai/accounts/${encodeURIComponent(accId)}/balance`, { headers });
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (typeof data?.balance === 'number' || typeof data?.availableBalance === 'number') {
+            return {
+                balance: parseFloat(data.balance ?? data.availableBalance),
+                blockedBalance: parseFloat(data.blockedBalance) || 0,
+                automaticallyInvestedBalance: parseFloat(data.automaticallyInvestedBalance) || 0,
+                updatedAt: data.updatedAt || null
+            };
+        }
+        return null;
+    } catch (e) {
+        return null;
+    }
+}
+
+async function fetchCreditCardBills(accId, headers) {
+    try {
+        const res = await fetch(`https://api.pluggy.ai/bills?accountId=${encodeURIComponent(accId)}`, { headers });
+        if (!res.ok) return [];
+        const data = await res.json();
+        return Array.isArray(data.results) ? data.results : [];
+    } catch (e) {
+        return [];
+    }
+}
+
 async function fetchAccountTransactions(accId, fromIso, toIso, headers) {
-    // 1. Tenta endpoint oficial atual: GET /v2/transactions (cursor-based pagination)
     const rawTxs = [];
     let usedEndpoint = 'v2';
     let lastStatus = 200;
@@ -165,7 +215,6 @@ async function fetchAccountTransactions(accId, fromIso, toIso, headers) {
         pageCount++;
     }
 
-    // 2. Fallback para GET /transactions (v1) caso /v2/transactions não responda 200 na primeira página
     if (v2Failed) {
         usedEndpoint = 'v1';
         errorMsg = null;
@@ -239,8 +288,7 @@ export default async function handler(req, res) {
             }
         }
 
-        // 1. Dados da instituição (Item) — quando dispara refresh, aguarda 1.5s ANTES da 1ª checagem
-        //    para dar tempo do worker da Pluggy mudar o status para UPDATING e atualizar saldo/extrato!
+        // 1. Dados da instituição (Item)
         let itemData = null;
         const maxChecks = refreshStatus === 'triggered' ? 4 : 1;
         for (let attempt = 0; attempt < maxChecks; attempt++) {
@@ -263,8 +311,9 @@ export default async function handler(req, res) {
         const accData = await accRes.json();
         const accounts = Array.isArray(accData.results) ? accData.results : [];
 
-        // Janela de datas: de (hoje - days) até (hoje + 30 dias) para incluir PIX de hoje em UTC e lançamentos agendados/pendentes
+        // Janela de datas: de (hoje - days) até (hoje + 30 dias)
         const now = new Date();
+        const todayIso = now.toISOString().split('T')[0];
         const fromDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
         const toDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
         const fromIso = fromDate.toISOString().split('T')[0];
@@ -272,32 +321,48 @@ export default async function handler(req, res) {
 
         const allTransactions = [];
         const diagnostics = [];
+        const normalizedAccounts = [];
         const connectorName = itemData.connector?.name || 'Open Finance';
         let globalNewestDate = '';
 
-        // 3. Busca extratos e lançamentos de cartão de cada conta (v2 cursor + fallback v1)
+        // 3. Para cada conta, consulta em paralelo: transações + saldo ao vivo (BANK) ou faturas /bills (CREDIT)
         for (const acc of accounts) {
+            const isCreditCard = acc.type === 'CREDIT';
             const accBankName = resolveInstitutionFromText(
                 `${acc.marketingName || ''} ${acc.name || ''}`,
                 connectorName
             );
-            const { rawTxs, usedEndpoint, lastStatus, errorMsg } = await fetchAccountTransactions(acc.id, fromIso, toIso, headers);
+
+            const [txResult, liveBal, cardBills] = await Promise.all([
+                fetchAccountTransactions(acc.id, fromIso, toIso, headers),
+                !isCreditCard ? fetchLiveAccountBalance(acc.id, headers) : Promise.resolve(null),
+                isCreditCard ? fetchCreditCardBills(acc.id, headers) : Promise.resolve([])
+            ]);
+
+            const { rawTxs, usedEndpoint, lastStatus, errorMsg } = txResult;
 
             let accNewest = '';
             let accOldest = '';
             let accValidCount = 0;
 
             for (const tx of rawTxs) {
-                const isCreditCard = acc.type === 'CREDIT';
                 const rawAmount = parseFloat(tx.amountInAccountCurrency ?? tx.amount) || 0;
                 if (rawAmount === 0) continue;
 
+                // Confia primeiro no tx.type explícito da Pluggy (evita inversão em cartões que enviam DEBIT com valor negativo!)
                 let tipo = 'despesa';
-                if (isCreditCard) {
-                    tipo = (tx.type === 'CREDIT' || rawAmount < 0) ? 'receita' : 'despesa';
+                if (tx.type === 'DEBIT') {
+                    tipo = 'despesa';
+                } else if (tx.type === 'CREDIT') {
+                    tipo = 'receita';
+                } else if (isCreditCard) {
+                    tipo = rawAmount < 0 ? 'receita' : 'despesa';
                 } else {
-                    tipo = (tx.type === 'CREDIT' || (tx.type !== 'DEBIT' && rawAmount > 0)) ? 'receita' : 'despesa';
+                    tipo = rawAmount > 0 ? 'receita' : 'despesa';
                 }
+
+                const desc = buildTxDescription(tx);
+                const isBillPayment = isCreditCard && tipo === 'receita' && isCardBillPaymentDescription(desc);
 
                 const txDate = String(tx.date || '').split('T')[0];
                 if (txDate) {
@@ -314,23 +379,114 @@ export default async function handler(req, res) {
                     accountName: acc.marketingName || acc.name || (isCreditCard ? 'Cartão de Crédito' : 'Conta Corrente'),
                     institution: accBankName,
                     data: txDate,
-                    descricao: buildTxDescription(tx),
+                    descricao: desc,
                     valor: Math.abs(rawAmount),
                     tipo,
                     metodo: isCreditCard ? 'Cartão de Crédito' : 'Open Finance',
                     status: tx.status === 'PENDING' ? 'Pendente' : 'Confirmado',
-                    pluggyCategory: tx.category || ''
+                    pluggyCategory: tx.category || '',
+                    ignorarNosTotais: isBillPayment,
+                    suggestedCategory: isBillPayment ? 'Transferência Interna' : '',
+                    billId: tx.creditCardMetadata?.billId || null
                 });
             }
+
+            // Calcula saldo real (BANK: prefere live balance; CREDIT: reconcilia /bills vs acc.balance!)
+            let resolvedBalance = parseFloat(acc.balance) || 0;
+            let autoInvestBal = parseFloat(acc.bankData?.automaticallyInvestedBalance) || 0;
+            let resolvedUpdatedAt = acc.updatedAt || null;
+            let billSource = isCreditCard ? 'account_balance' : 'accounts_api';
+            let totalUsedCredit = isCreditCard ? Math.abs(parseFloat(acc.balance) || 0) : null;
+            let resolvedDueDate = acc.creditData?.balanceDueDate ?? null;
+            let resolvedCloseDate = acc.creditData?.balanceCloseDate ?? null;
+            let lastClosedBillAmount = null;
+            let lastClosedBillDue = null;
+
+            if (!isCreditCard && liveBal && !isNaN(liveBal.balance)) {
+                resolvedBalance = liveBal.balance;
+                if (liveBal.automaticallyInvestedBalance > 0) autoInvestBal = liveBal.automaticallyInvestedBalance;
+                if (liveBal.updatedAt) resolvedUpdatedAt = liveBal.updatedAt;
+                billSource = 'live_balance_api';
+            }
+
+            if (isCreditCard && cardBills.length > 0) {
+                // Ordena faturas por dueDate ascendente para encontrar a próxima fatura em aberto/a vencer
+                const validBills = cardBills
+                    .filter(b => b.dueDate && typeof b.totalAmount === 'number')
+                    .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+
+                const upcomingBill = validBills.find(b => String(b.dueDate).split('T')[0] >= todayIso && b.totalAmount > 0);
+                const pastBills = validBills.filter(b => String(b.dueDate).split('T')[0] < todayIso);
+                const latestPast = pastBills.length ? pastBills[pastBills.length - 1] : null;
+
+                if (latestPast) {
+                    lastClosedBillAmount = Math.abs(parseFloat(latestPast.totalAmount) || 0);
+                    lastClosedBillDue = String(latestPast.dueDate).split('T')[0];
+                }
+
+                if (upcomingBill) {
+                    resolvedBalance = Math.abs(parseFloat(upcomingBill.totalAmount) || 0);
+                    resolvedDueDate = upcomingBill.dueDate;
+                    if (upcomingBill.billClosingDate) resolvedCloseDate = upcomingBill.billClosingDate;
+                    billSource = 'bills_upcoming';
+                } else {
+                    // Se o banco ainda não gerou objeto em /bills para o ciclo atual, calcula soma das compras em aberto
+                    // após o fechamento da última fatura fechada para comparar com acc.balance
+                    const closeCutoff = latestPast?.billClosingDate
+                        ? String(latestPast.billClosingDate).split('T')[0]
+                        : (resolvedCloseDate ? String(resolvedCloseDate).split('T')[0] : null);
+                    if (closeCutoff && closeCutoff <= todayIso) {
+                        const openTxs = allTransactions.filter(t =>
+                            t.accountId === acc.id &&
+                            !t.ignorarNosTotais &&
+                            (!t.billId || (latestPast && t.billId !== latestPast.id)) &&
+                            t.data > closeCutoff
+                        );
+                        if (openTxs.length > 0) {
+                            const openCycleSum = openTxs.reduce((s, t) => s + (t.tipo === 'despesa' ? t.valor : -t.valor), 0);
+                            if (openCycleSum > 0 && Math.abs(openCycleSum - Math.abs(resolvedBalance)) > 0.05) {
+                                // Quando acc.balance inclui parcelas futuras (> openCycleSum), usa o valor real do ciclo aberto!
+                                if (Math.abs(resolvedBalance) > openCycleSum * 1.05 || resolvedBalance === 0) {
+                                    resolvedBalance = parseFloat(openCycleSum.toFixed(2));
+                                    billSource = 'open_cycle_calc';
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            normalizedAccounts.push({
+                pluggyAccountId: acc.id,
+                institution: accBankName,
+                name: acc.marketingName || acc.name,
+                type: acc.type, // BANK ou CREDIT
+                subtype: acc.subtype,
+                number: acc.number || '',
+                balance: resolvedBalance,
+                totalUsedCredit,
+                billSource,
+                lastClosedBillAmount,
+                lastClosedBillDue,
+                automaticallyInvestedBalance: autoInvestBal,
+                accountUpdatedAt: resolvedUpdatedAt,
+                creditLimit: acc.creditData?.creditLimit ?? null,
+                availableCreditLimit: acc.creditData?.availableCreditLimit ?? null,
+                balanceCloseDate: resolvedCloseDate,
+                balanceDueDate: resolvedDueDate
+            });
 
             diagnostics.push({
                 accountId: acc.id,
                 institution: accBankName,
                 name: acc.marketingName || acc.name || acc.type,
                 type: acc.type,
-                balance: parseFloat(acc.balance) || 0,
-                automaticallyInvestedBalance: parseFloat(acc.bankData?.automaticallyInvestedBalance) || 0,
-                accountUpdatedAt: acc.updatedAt || null,
+                balance: resolvedBalance,
+                totalUsedCredit,
+                billSource,
+                billsCount: cardBills.length,
+                automaticallyInvestedBalance: autoInvestBal,
+                accountUpdatedAt: resolvedUpdatedAt,
                 endpoint: usedEndpoint,
                 httpStatus: lastStatus,
                 txCount: accValidCount,
@@ -339,22 +495,6 @@ export default async function handler(req, res) {
                 error: errorMsg
             });
         }
-
-        const normalizedAccounts = accounts.map(acc => ({
-            pluggyAccountId: acc.id,
-            institution: resolveInstitutionFromText(`${acc.marketingName || ''} ${acc.name || ''}`, connectorName),
-            name: acc.marketingName || acc.name,
-            type: acc.type, // BANK ou CREDIT
-            subtype: acc.subtype,
-            number: acc.number || '',
-            balance: parseFloat(acc.balance) || 0,
-            automaticallyInvestedBalance: parseFloat(acc.bankData?.automaticallyInvestedBalance) || 0,
-            accountUpdatedAt: acc.updatedAt || null,
-            creditLimit: acc.creditData?.creditLimit ?? null,
-            availableCreditLimit: acc.creditData?.availableCreditLimit ?? null,
-            balanceCloseDate: acc.creditData?.balanceCloseDate ?? null,
-            balanceDueDate: acc.creditData?.balanceDueDate ?? null
-        }));
 
         const itemErrorMsg = itemData.error
             ? `${itemData.error.code || 'ERROR'}: ${itemData.error.message || ''}`.trim()
