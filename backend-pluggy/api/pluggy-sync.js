@@ -138,6 +138,40 @@ function resolveNextV2Url(nextVal) {
     return `https://api.pluggy.ai/v2/transactions?${nextVal}`;
 }
 
+function extractBrazilDateTime(isoRaw) {
+    const raw = String(isoRaw || '').trim();
+    if (!raw) return { data: '', hora: '' };
+    const datePart = raw.split('T')[0];
+    // Se não tem componente de hora ou é meia-noite exata em UTC (00:00:00) ou BRT (03:00:00Z) — lançamento só com data
+    const hasTime = raw.includes('T');
+    if (!hasTime || /T00:00:00(\.0+)?(Z|[+-]00:00)?$/i.test(raw) || /T03:00:00(\.0+)?Z$/i.test(raw)) {
+        return { data: datePart, hora: '' };
+    }
+    const d = new Date(raw);
+    if (isNaN(d.getTime())) return { data: datePart, hora: '' };
+    try {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'America/Sao_Paulo',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false
+        }).formatToParts(d);
+        const map = {};
+        parts.forEach(p => { map[p.type] = p.value; });
+        const hh = map.hour === '24' ? '00' : (map.hour || '00');
+        const mm = map.minute || '00';
+        const dataBr = (map.year && map.month && map.day) ? `${map.year}-${map.month}-${map.day}` : datePart;
+        const horaBr = (hh === '00' && mm === '00') ? '' : `${hh}:${mm}`;
+        return { data: dataBr, hora: horaBr };
+    } catch (e) {
+        const m = raw.match(/T(\d{2}:\d{2})/);
+        return { data: datePart, hora: (m && m[1] !== '00:00') ? m[1] : '' };
+    }
+}
+
 function buildTxDescription(tx) {
     let base = String(tx.description || tx.descriptionRaw || 'Lançamento Open Finance').trim();
     const counterparty = tx.paymentData?.receiver?.name || tx.paymentData?.payer?.name || '';
@@ -364,7 +398,7 @@ export default async function handler(req, res) {
                 const desc = buildTxDescription(tx);
                 const isBillPayment = isCreditCard && tipo === 'receita' && isCardBillPaymentDescription(desc);
 
-                const txDate = String(tx.date || '').split('T')[0];
+                const { data: txDate, hora: txTime } = extractBrazilDateTime(tx.date);
                 if (txDate) {
                     if (!accNewest || txDate > accNewest) accNewest = txDate;
                     if (!accOldest || txDate < accOldest) accOldest = txDate;
@@ -379,6 +413,7 @@ export default async function handler(req, res) {
                     accountName: acc.marketingName || acc.name || (isCreditCard ? 'Cartão de Crédito' : 'Conta Corrente'),
                     institution: accBankName,
                     data: txDate,
+                    hora: txTime,
                     descricao: desc,
                     valor: Math.abs(rawAmount),
                     tipo,

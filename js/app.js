@@ -279,6 +279,38 @@ function formatDate(dateStr) {
     return d.toLocaleDateString('pt-BR');
 }
 
+function getCurrentTimeHHMM() {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function normalizeTimeHHMM(raw) {
+    const s = String(raw || '').trim();
+    const m = s.match(/(\d{2}):(\d{2})/);
+    if (!m) return '';
+    const hh = parseInt(m[1], 10);
+    const mm = parseInt(m[2], 10);
+    if (isNaN(hh) || isNaN(mm) || hh > 23 || mm > 59) return '';
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+function formatDateTimeCell(dateStr, timeStr) {
+    const dt = formatDate(dateStr);
+    const tm = normalizeTimeHHMM(timeStr);
+    if (!tm) return `<div class="tx-datetime-cell">${esc(dt)}</div>`;
+    return `<div class="tx-datetime-cell"><div>${esc(dt)}</div><span class="tx-time-pill"><i class="fa-regular fa-clock"></i>${esc(tm)}</span></div>`;
+}
+
+function formatDateTimeInline(dateStr, timeStr) {
+    const dt = formatDate(dateStr);
+    const tm = normalizeTimeHHMM(timeStr);
+    return tm ? `${dt} às ${tm}` : dt;
+}
+
+function txSortKey(t) {
+    return `${String(t?.data || '')} ${normalizeTimeHHMM(t?.hora) || '00:00'}`;
+}
+
 function parseTxDate(dateStr) {
     if (!dateStr) return new Date();
     return new Date(dateStr + (String(dateStr).includes('T') ? '' : 'T12:00:00'));
@@ -1443,7 +1475,7 @@ async function removeDoc(colName, id) {
 
 async function loadTransactions() {
     const raw = await fetchCollection('transactions');
-    raw.sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')));
+    raw.sort((a, b) => txSortKey(b).localeCompare(txSortKey(a)));
 
     const extras = [];
     // Gera projeções mensais para o mês selecionado e os 5 meses anteriores (para gráficos e resumo)
@@ -1486,7 +1518,7 @@ async function loadTransactions() {
     });
 
     const combined = [...extras, ...raw];
-    combined.sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')));
+    combined.sort((a, b) => txSortKey(b).localeCompare(txSortKey(a)));
     return combined;
 }
 
@@ -1834,7 +1866,7 @@ async function renderDashboard() {
                     </td>
                     <td class="sensitive-val tx-amount-cell" style="color:${valColor};">${valPrefix}${formatMoney(t.valor)}</td>
                     <td><span class="tag ${isTransfer ? 'tag-transfer' : ''}">${esc(isTransfer ? 'Transferência Interna' : (t.categoria || 'Outros'))}</span></td>
-                    <td>${formatDate(t.data)}</td>
+                    <td>${formatDateTimeCell(t.data, t.hora)}</td>
                     <td><span class="status-badge ${stClass}">${esc(isTransfer ? 'Interna' : st)}</span></td>
                     <td>
                         <button class="action-btn" onclick="toggleTxInternalTransfer('${esc(t.id)}')" title="${isTransfer ? 'Voltar a somar nos totais' : 'Marcar como transferência entre minhas contas'}"><i class="fa-solid fa-right-left"></i></button>
@@ -2264,6 +2296,8 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
         const existingBanks = await loadBanks();
         const existingTxs = await fetchCollection('transactions');
         const existingPluggyIds = new Set(existingTxs.map(t => t.pluggyTxId).filter(Boolean));
+        const existingByPluggyId = new Map();
+        existingTxs.forEach(t => { if (t.pluggyTxId) existingByPluggyId.set(t.pluggyTxId, t); });
         getDeletedPluggyIds().forEach(delId => existingPluggyIds.add(delId));
         // Conta apenas transações sem pluggyTxId (ex.: importadas via CSV/manual) para não engolir
         // 2 PIX/compras idênticos no mesmo dia vindos com pluggyTxId diferentes!
@@ -2324,6 +2358,12 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
             if (tipo === 'receita' && isLikelyDebitDescription(safeDesc)) tipo = 'despesa';
 
             if (tx.pluggyTxId && existingPluggyIds.has(tx.pluggyTxId)) {
+                // Preenche automaticamente o horário (hora) em lançamentos já salvos que ainda não tinham hora
+                const prevDoc = existingByPluggyId.get(tx.pluggyTxId);
+                const cleanHora = normalizeTimeHHMM(tx.hora);
+                if (prevDoc && prevDoc.id && !prevDoc.hora && cleanHora) {
+                    upsertDoc('transactions', { id: prevDoc.id, hora: cleanHora }).catch(() => {});
+                }
                 skipped++;
                 continue;
             }
@@ -2349,6 +2389,7 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
                     descricao: safeDesc,
                     valor: Number(tx.valor),
                     data: tx.data,
+                    hora: normalizeTimeHHMM(tx.hora),
                     categoria: finalCategory,
                     conta: txBankName,
                     metodo: tx.metodo || 'Open Finance',
@@ -2864,7 +2905,7 @@ function parseStatementText(rawText) {
         const blocks = text.split(/<STMTTRN>/i).slice(1);
         blocks.forEach(blk => {
             const amtMatch = blk.match(/<TRNAMT>\s*([^\r\n<]+)/i);
-            const dtMatch = blk.match(/<DTPOSTED>\s*(\d{8})/i);
+            const dtMatch = blk.match(/<DTPOSTED>\s*(\d{8})(\d{4})?/i);
             const typeMatch = blk.match(/<TRNTYPE>\s*([^\r\n<]+)/i);
             const memoMatch = blk.match(/<MEMO>\s*([^\r\n<]+)/i) || blk.match(/<NAME>\s*([^\r\n<]+)/i);
             if (!amtMatch) return;
@@ -2875,12 +2916,15 @@ function parseStatementText(rawText) {
                 rawAmt = -rawAmt;
             }
             const isoDate = (dtMatch && parseFlexibleDate(dtMatch[1])) || new Date().toISOString().split('T')[0];
+            const rawOfxTime = dtMatch && dtMatch[2] ? `${dtMatch[2].slice(0, 2)}:${dtMatch[2].slice(2, 4)}` : '';
+            const ofxTime = rawOfxTime && rawOfxTime !== '00:00' ? normalizeTimeHHMM(rawOfxTime) : '';
             const desc = decodeXmlEntities((memoMatch ? memoMatch[1] : 'Lançamento OFX').trim());
             let tipo = rawAmt >= 0 ? 'receita' : 'despesa';
             if (tipo === 'receita' && isLikelyDebitDescription(desc)) tipo = 'despesa';
             const catInfo = autoCategorize(desc, tipo);
             rows.push({
                 data: isoDate,
+                hora: ofxTime,
                 descricao: desc,
                 valor: Math.abs(rawAmt),
                 tipo,
@@ -2946,12 +2990,14 @@ function parseStatementText(rawText) {
         if (cols.length < 3) continue;
 
         let isoDate = null;
+        let csvTime = '';
         let desc = '';
         let rawAmt = NaN;
 
         if (headerIdx >= 0) {
             isoDate = parseFlexibleDate(cols[colDate]);
             if (!isoDate) continue;
+            csvTime = normalizeTimeHHMM(cols[colDate]);
 
             if (colVal !== -1) {
                 rawAmt = parseFlexibleAmount(cols[colVal]);
@@ -2976,6 +3022,7 @@ function parseStatementText(rawText) {
             let dIdx = cols.findIndex(c => !!parseFlexibleDate(c));
             if (dIdx === -1) continue;
             isoDate = parseFlexibleDate(cols[dIdx]);
+            csvTime = normalizeTimeHHMM(cols[dIdx]);
             let vIdx = -1;
             for (let c = cols.length - 1; c >= 0; c--) {
                 if (c === dIdx) continue;
@@ -3003,6 +3050,7 @@ function parseStatementText(rawText) {
         const catInfo = autoCategorize(desc, tipo);
         rows.push({
             data: isoDate,
+            hora: csvTime,
             descricao: desc,
             valor: Math.abs(rawAmt),
             tipo,
@@ -3125,6 +3173,7 @@ async function importParsedStatement() {
             descricao: String(r.descricao || 'Lançamento').trim().slice(0, 175),
             valor: r.valor,
             data: r.data,
+            hora: normalizeTimeHHMM(r.hora),
             categoria: r.categoria,
             conta: bankName,
             metodo: 'Extrato OFX/CSV',
@@ -3261,7 +3310,7 @@ async function renderReceitas() {
             </td>
             <td class="sensitive-val tx-amount-cell" style="color:${isTransfer ? 'var(--text-sec)' : 'var(--success)'};">${isTransfer ? '⇄ ' : '+ '}${formatMoney(t.valor)}</td>
             <td><span class="tag ${isTransfer ? 'tag-transfer' : ''}">${esc(isTransfer ? 'Transferência Interna' : t.categoria)}</span></td>
-            <td>${formatDate(t.data)}</td>
+            <td>${formatDateTimeCell(t.data, t.hora)}</td>
             <td><span class="status-badge ${stClass}">${esc(isTransfer ? 'Interna' : st)}</span></td>
             <td>
                 <button class="action-btn" onclick="toggleTxInternalTransfer('${esc(t.id)}')" title="${isTransfer ? 'Voltar a somar como receita' : 'Marcar como transferência entre minhas contas'}"><i class="fa-solid fa-right-left"></i></button>
@@ -3363,7 +3412,7 @@ async function renderDespesas() {
             </td>
             <td class="sensitive-val tx-amount-cell" style="color:${isTransfer ? 'var(--text-sec)' : 'var(--error)'};">${isTransfer ? '⇄ ' : '- '}${formatMoney(t.valor)}</td>
             <td><span class="tag ${isTransfer ? 'tag-transfer' : ''}">${esc(isTransfer ? 'Transferência Interna' : t.categoria)}</span></td>
-            <td>${formatDate(t.data)}</td>
+            <td>${formatDateTimeCell(t.data, t.hora)}</td>
             <td><span class="status-badge ${stClass}">${esc(isTransfer ? 'Interna' : st)}</span></td>
             <td>
                 <button class="action-btn" onclick="toggleTxInternalTransfer('${esc(t.id)}')" title="${isTransfer ? 'Voltar a somar como despesa' : 'Marcar como transferência entre minhas contas'}"><i class="fa-solid fa-right-left"></i></button>
@@ -3688,10 +3737,11 @@ function downloadCSV(filename, rows) {
 async function exportTransactionsCSV(filterTipo) {
     const txs = await loadTransactions();
     const list = filterTipo ? txs.filter(t => t.tipo === filterTipo) : txs;
-    const rows = [['Data', 'Tipo', 'Classificação', 'Descrição', 'Categoria', 'Banco/Conta', 'Método', 'Recorrência', 'Status', 'Valor']];
+    const rows = [['Data', 'Hora', 'Tipo', 'Classificação', 'Descrição', 'Categoria', 'Banco/Conta', 'Método', 'Recorrência', 'Status', 'Valor']];
     list.forEach(t => {
         rows.push([
             t.data,
+            t.hora || '',
             t.tipo,
             t.tipo === 'receita' ? (isPassiveIncome(t) ? 'Passiva' : 'Ativa') : '-',
             t.descricao,
@@ -4305,6 +4355,8 @@ async function openTransactionModal(type, editId, editData) {
     document.getElementById('tValor').value = editData ? editData.valor : '';
     const resolvedDate = editData ? editData.data : getTodayIsoDate();
     document.getElementById('tData').value = resolvedDate;
+    const horaEl = document.getElementById('tHora');
+    if (horaEl) horaEl.value = editData ? normalizeTimeHHMM(editData.hora) : getCurrentTimeHHMM();
 
     const resolvedType = type || (editData ? editData.tipo : 'receita');
     const defaultCat = resolvedType === 'despesa' ? 'Alimentação' : 'Salário';
@@ -4352,6 +4404,7 @@ async function saveTransaction() {
     const descricao = document.getElementById('tDescricao').value.trim();
     const valor = parseFloat(document.getElementById('tValor').value);
     const data = document.getElementById('tData').value;
+    const hora = normalizeTimeHHMM(document.getElementById('tHora')?.value || '');
     const categoria = document.getElementById('tCategoria').value;
     const classificacao = document.getElementById('tClassificacao').value;
     const conta = document.getElementById('tConta').value;
@@ -4377,6 +4430,7 @@ async function saveTransaction() {
         descricao: descricao.slice(0, 175),
         valor,
         data,
+        hora,
         categoria: finalCategoria,
         classificacao: tipo === 'receita' ? classificacao : '',
         conta,
@@ -4642,8 +4696,8 @@ async function renderCashflowAnalysisModal() {
                 <div class="audit-item-card">
                     <div class="audit-item-meta">
                         <strong>${formatMoney(pair.valor)} · ${esc(pair.outTx.conta || 'Conta A')} → ${esc(pair.inTx.conta || 'Conta B')}</strong>
-                        <small>Saída (${formatDate(pair.outTx.data)}): "${esc(pair.outTx.descricao)}"</small>
-                        <small>Entrada (${formatDate(pair.inTx.data)}): "${esc(pair.inTx.descricao)}"</small>
+                        <small>Saída (${formatDateTimeInline(pair.outTx.data, pair.outTx.hora)}): "${esc(pair.outTx.descricao)}"</small>
+                        <small>Entrada (${formatDateTimeInline(pair.inTx.data, pair.inTx.hora)}): "${esc(pair.inTx.descricao)}"</small>
                     </div>
                     <div style="display:flex; gap:6px; flex-wrap:wrap; flex-shrink:0;">
                         <button type="button" class="btn btn-outline btn-sm" style="color:var(--success); border-color:rgba(16,185,129,0.35);" onclick="dismissAuditItem('${esc(pair.auditKey)}')" title="Confirmar que estes lançamentos estão corretos">
@@ -4679,7 +4733,7 @@ async function renderCashflowAnalysisModal() {
                         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:8px 10px; border-radius:9px; background:var(--bg-input); border:1px solid var(--border-color);">
                             <div style="font-size:12px; min-width:180px; flex:1;">
                                 <strong style="color:var(--text-main);">${esc(item.descricao)}</strong>
-                                <div style="color:var(--text-sec); font-size:11px;">${esc(item.conta || 'Manual')} · ${esc(item.metodo || 'PIX')} · Origem: ${esc(item.source || 'Manual')}</div>
+                                <div style="color:var(--text-sec); font-size:11px;">${esc(item.conta || 'Manual')} · ${esc(item.metodo || 'PIX')}${item.hora ? ' · ' + esc(item.hora) : ''} · Origem: ${esc(item.source || 'Manual')}</div>
                             </div>
                             <div style="display:flex; gap:6px; flex-shrink:0;">
                                 <button type="button" class="btn btn-outline btn-sm" style="padding:4px 8px; font-size:11px;" onclick="toggleTxInternalTransfer('${esc(item.id)}', true)" title="Marcar como transferência entre suas contas (não soma)"><i class="fa-solid fa-right-left"></i> É Transf.</button>
