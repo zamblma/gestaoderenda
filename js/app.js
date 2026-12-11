@@ -5124,6 +5124,56 @@ function answerWithLocalFinancialBrain(question, snap) {
         return { text: lines.join('\n'), actions };
     }
 
+    // 1.5. MONTAR OBJETIVO / META FINANCEIRA ("quero montar um objetivo de 8000", "juntar 5000 em 10 meses", "meta de 10000")
+    if (amountsSum > 0 && /objetivo|meta|juntar|guardar|reserva|acumular|economizar para|plano para/.test(q)) {
+        const targetVal = amounts[0];
+        const monthsMatch = question.match(/(\d{1,3})\s*(?:mes(?:es)?|m\b)/i);
+        const yearsMatch = question.match(/(\d{1,2})\s*(?:anos?)/i);
+        const desiredMonths = monthsMatch
+            ? Math.max(1, parseInt(monthsMatch[1], 10))
+            : (yearsMatch ? Math.max(1, parseInt(yearsMatch[1], 10) * 12) : null);
+
+        const expectedIn = snap.totalIncome + snap.pendingIncome;
+        const baseIncome = expectedIn > 0 ? expectedIn : Math.max(snap.totalExpense, 1500);
+        const suggested10 = baseIncome * 0.10;
+        const suggested20 = baseIncome * 0.20;
+        const suggested30 = baseIncome * 0.30;
+
+        const lines = [`🎯 **Plano para o seu objetivo de ${formatMoney(targetVal)}:**`];
+        if (desiredMonths) {
+            const perMonth = targetVal / desiredMonths;
+            const perDay = perMonth / 30;
+            lines.push(`• Para atingir em **${desiredMonths} mês(es)**, você precisa guardar **${formatMoney(perMonth)}/mês** (~${formatMoney(perDay)}/dia).`);
+            if (expectedIn > 0) {
+                const pctOfIncome = ((perMonth / expectedIn) * 100).toFixed(0);
+                lines.push(`• Isso representa **${pctOfIncome}%** da sua renda registrada em ${snap.period} (${formatMoney(expectedIn)}).`);
+            }
+        } else {
+            const m10 = Math.ceil(targetVal / Math.max(1, suggested10));
+            const m20 = Math.ceil(targetVal / Math.max(1, suggested20));
+            const m30 = Math.ceil(targetVal / Math.max(1, suggested30));
+            lines.push(`Com base na sua renda atual (${formatMoney(baseIncome)}/mês), veja 3 ritmos possíveis:`);
+            lines.push(`• **Ritmo leve (10% · ${formatMoney(suggested10)}/mês):** ~**${m10} meses**`);
+            lines.push(`• **Ritmo ideal (20% · ${formatMoney(suggested20)}/mês):** ~**${m20} meses**`);
+            lines.push(`• **Ritmo acelerado (30% · ${formatMoney(suggested30)}/mês):** ~**${m30} meses**`);
+        }
+        const varCats = Object.entries(snap.byCategory || {})
+            .filter(([c]) => !['Moradia', 'Utilidades', 'Impostos', 'Saúde'].includes(c))
+            .sort((a, b) => b[1] - a[1]);
+        if (varCats.length) {
+            lines.push(`\n💡 **Dica prática:** reduzir 20% em **${varCats[0][0]}** (${formatMoney(varCats[0][1])}) já garante **${formatMoney(varCats[0][1] * 0.2)}/mês** direto para esse objetivo!`);
+        }
+        lines.push('Toque no botão abaixo para já cadastrar essa meta no Aureon 👇');
+        return {
+            text: lines.join('\n'),
+            actions: [{
+                icon: 'fa-bullseye',
+                label: `Criar Meta de ${formatMoney(targetVal)}`,
+                onClick: () => openPrefilledGoalFromCopilot(targetVal, 'Meu Objetivo', desiredMonths)
+            }]
+        };
+    }
+
     // 2. SIMULAÇÃO DE PARCELAMENTO ("parcelar 1200 em 6x", "dividir 900 em 3 vezes")
     const instCountMatch = question.match(/(\d{1,2})\s*(?:x|vezes|parcelas?)\b/i);
     if (amountsSum > 0 && instCountMatch && /parcel|divid|comprar|gastar|pagar/.test(q)) {
@@ -5297,7 +5347,7 @@ function answerWithLocalFinancialBrain(question, snap) {
         const freeNow = expectedIn - totalOut;
         const lines = [`💡 **Dicas personalizadas para o seu ${snap.period}:**`];
         if (freeNow < 0) {
-            lines.push(`• **Prioridade 1:** suas saídas (${formatMoney(totalOut)}) superam as entradas cadastradas (${formatMoney(expectedIn)}) em **${formatMoney(Math.abs(freeNow))}**. Se ainda vai receber algum valor este mês, cadastre como *Pendente* para o cálculo ficar exato!`);
+            lines.push(`• **Prioridade 1:** suas saídas (${formatMoney(totalOut)}) superam as entradas cadastradas (${formatMoney(expectedIn)}) em **${formatMoney(Math.abs(freeNow))}**. Se ainda vai receber algum valor este mês, cadastre como **Pendente** para o cálculo ficar exato!`);
         } else {
             lines.push(`• **Ritmo seguro:** mantendo seus gastos em até **${formatMoney(Math.max(0, snap.dailyAllowance))}/dia**, você fecha no azul e guarda sua meta de ${snap.savingsTargetPct}%.`);
         }
@@ -5366,6 +5416,21 @@ function answerWithLocalFinancialBrain(question, snap) {
     };
 }
 
+async function openPrefilledGoalFromCopilot(valorAlvo, titulo, monthsFromNow) {
+    closeAiDrawer();
+    await openGoalModal();
+    const titleEl = document.getElementById('goalTitulo');
+    const targetEl = document.getElementById('goalAlvo');
+    const prazoEl = document.getElementById('goalPrazo');
+    if (titleEl && titulo) titleEl.value = titulo;
+    if (targetEl && valorAlvo > 0) targetEl.value = Number(valorAlvo).toFixed(2);
+    if (prazoEl && monthsFromNow) {
+        const d = new Date();
+        d.setMonth(d.getMonth() + monthsFromNow);
+        prazoEl.value = d.toISOString().slice(0, 10);
+    }
+}
+
 async function handleAiChatSubmit(e) {
     if (e) e.preventDefault();
     const input = document.getElementById('aiChatInput');
@@ -5422,7 +5487,18 @@ async function handleAiChatSubmit(e) {
                 if (modeLbl) modeLbl.textContent = data.mode === 'gemini' ? 'IA Gemini Flash · Grátis' : 'IA Llama 70B · Grátis';
                 if (thinkingEl) thinkingEl.remove();
                 aiChatHistory.push({ role: 'user', text: question }, { role: 'model', text: data.reply });
-                appendAiMessage(data.reply, 'bot');
+                // Oferece botão rápido de criar meta se o usuário mencionou montar objetivo/meta com valor
+                const quickActions = [];
+                const qNorm = normalizeStr(question);
+                const qAmounts = extractMoneyAmounts(question);
+                if (qAmounts.length && /objetivo|meta|juntar|reserva/.test(qNorm)) {
+                    quickActions.push({
+                        icon: 'fa-bullseye',
+                        label: `Criar Meta de ${formatMoney(qAmounts[0])}`,
+                        onClick: () => openPrefilledGoalFromCopilot(qAmounts[0], 'Meu Objetivo')
+                    });
+                }
+                appendAiMessage(data.reply, 'bot', quickActions);
                 return;
             }
             aiServerAvailable = false;

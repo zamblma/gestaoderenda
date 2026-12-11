@@ -48,6 +48,36 @@ function buildSystemPrompt(context) {
     ].join('\n');
 }
 
+async function callGeminiEndpoint({ label, url, apiKey, model, systemText, contents, useSystemRole }) {
+    const generationConfig = { temperature: 0.45, maxOutputTokens: 900 };
+    if (model.startsWith('gemini-2.5')) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
+    const systemInstruction = useSystemRole
+        ? { role: 'system', parts: [{ text: systemText }] }
+        : { parts: [{ text: systemText }] };
+
+    const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify({ systemInstruction, contents, generationConfig }),
+        signal: AbortSignal.timeout(9000)
+    });
+    if (!res.ok) {
+        const errTxt = await res.text().catch(() => '');
+        const cleanMsg = errTxt.replace(/\s+/g, ' ').slice(0, 140);
+        return { ok: false, status: res.status, error: `${label}/${model}:HTTP_${res.status}:${cleanMsg}` };
+    }
+    const data = await res.json();
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const reply = parts.map(p => p?.text || '').join('').trim();
+    if (reply) return { ok: true, provider: 'gemini', model, reply };
+    return { ok: false, status: 200, error: `${label}/${model}:empty_reply` };
+}
+
 async function callGemini(apiKey, systemText, history, question) {
     const contents = [
         ...history.map(h => ({
@@ -57,36 +87,54 @@ async function callGemini(apiKey, systemText, history, question) {
         { role: 'user', parts: [{ text: question }] }
     ];
 
-    const isVertexExpress = apiKey.startsWith('AQ.');
-    const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite'];
-    let lastErr = '';
-    for (const model of models) {
-        const endpoint = isVertexExpress
-            ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
-            : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const errors = [];
+
+    // 1) Tenta primeiro a Gemini Developer API (Google AI Studio — aceita chaves AIza... e novas chaves AQ.* via header x-goog-api-key)
+    const studioModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+    for (const model of studioModels) {
         try {
-            const res = await fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    systemInstruction: { role: 'system', parts: [{ text: systemText }] },
-                    contents,
-                    generationConfig: { temperature: 0.45, maxOutputTokens: 700 }
-                })
+            const r = await callGeminiEndpoint({
+                label: 'aistudio',
+                url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+                apiKey,
+                model,
+                systemText,
+                contents,
+                useSystemRole: false
             });
-            if (!res.ok) {
-                const errTxt = await res.text().catch(() => '');
-                lastErr = `${model}:HTTP_${res.status}:${errTxt.slice(0, 120)}`;
-                continue;
-            }
-            const data = await res.json();
-            const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-            if (reply) return { ok: true, provider: 'gemini', model, reply };
+            if (r.ok) return r;
+            errors.push(r.error);
+            // Se a chave foi rejeitada por autenticação/permissão no endpoint, pula direto para o próximo host
+            if (r.status === 401 || r.status === 403) break;
         } catch (err) {
-            lastErr = `${model}:${err.message}`;
+            errors.push(`aistudio/${model}:${err.message}`);
         }
     }
-    return { ok: false, error: lastErr || 'gemini_failed' };
+
+    // 2) Se for chave AQ.* (Google Cloud / Vertex Express) e o AI Studio rejeitou, tenta aiplatform.googleapis.com
+    if (apiKey.startsWith('AQ.')) {
+        const vertexModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+        for (const model of vertexModels) {
+            try {
+                const r = await callGeminiEndpoint({
+                    label: 'vertex',
+                    url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent`,
+                    apiKey,
+                    model,
+                    systemText,
+                    contents,
+                    useSystemRole: true
+                });
+                if (r.ok) return r;
+                errors.push(r.error);
+                if (r.status === 401 || r.status === 403) break;
+            } catch (err) {
+                errors.push(`vertex/${model}:${err.message}`);
+            }
+        }
+    }
+
+    return { ok: false, error: errors.join(' | ') || 'gemini_failed' };
 }
 
 async function callGroq(apiKey, systemText, history, question) {
