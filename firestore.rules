@@ -74,7 +74,7 @@ service cloud.firestore {
 
           allow create, update: if isAllowedUser(userId)
             && validCollection(colName)
-            && request.resource.data.keys().size() <= 20
+            && request.resource.data.keys().size() <= 35
             && (
               (colName == 'transactions'
                 && validString(request.resource.data.descricao, 180)
