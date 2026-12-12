@@ -1,3 +1,5 @@
+import { verifyFirebaseUser, checkRateLimit, getClientIp } from '../backend-pluggy/api/_security.js';
+
 // Vercel Serverless Function — Assistente Financeiro Conversacional (Estilo Pierre)
 // Suporta 100% GRÁTIS (sem cartão de crédito):
 //   - GEMINI_API_KEY (Google AI Studio — https://aistudio.google.com/apikey)
@@ -30,7 +32,7 @@ function setCors(req, res) {
     res.setHeader('Vary', 'Origin');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 }
 
 function buildSystemPrompt(context) {
@@ -252,6 +254,15 @@ export default async function handler(req, res) {
     setCors(req, res);
     if (req.method === 'OPTIONS') return res.status(200).end();
     if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' });
+
+    const authUser = await verifyFirebaseUser(req);
+    if (!authUser.ok) {
+        return res.status(authUser.status).json({ error: authUser.error });
+    }
+    const rl = checkRateLimit(`ai:${authUser.uid}:${getClientIp(req)}`, 25, 60 * 1000);
+    if (!rl.allowed) {
+        return res.status(429).json({ ok: true, mode: 'local_fallback', reason: 'rate_limited' });
+    }
 
     const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
     const groqKey = (process.env.GROQ_API_KEY || '').trim();

@@ -1,3 +1,5 @@
+import { verifyFirebaseUser, checkRateLimit, getClientIp, isValidPluggyItemId } from './_security.js';
+
 // Vercel Serverless Function — Puxa contas, saldos ao vivo, faturas (/bills) e extratos (/v2/transactions) da Pluggy
 // Endpoint: GET /api/pluggy-sync?itemId=<ITEM_ID>&days=60&refresh=1
 
@@ -287,12 +289,21 @@ export default async function handler(req, res) {
     setCors(req, res);
     if (req.method === 'OPTIONS') return res.status(200).end();
 
+    const authUser = await verifyFirebaseUser(req);
+    if (!authUser.ok) {
+        return res.status(authUser.status).json({ error: authUser.error });
+    }
+    const rl = checkRateLimit(`sync:${authUser.uid}:${getClientIp(req)}`, 40, 60 * 1000);
+    if (!rl.allowed) {
+        return res.status(429).json({ error: `Limite de sincronizações por minuto atingido. Aguarde ${rl.retryAfterSec}s.` });
+    }
+
     const itemId = (req.query?.itemId || req.body?.itemId || '').trim();
     const days = Math.min(180, Math.max(7, parseInt(req.query?.days || '60', 10) || 60));
     const wantRefresh = req.query?.refresh === '1' || req.query?.refresh === 'true' || req.body?.refresh === true;
 
-    if (!itemId) {
-        return res.status(400).json({ error: 'Informe o parâmetro itemId da conexão Pluggy.' });
+    if (!itemId || !isValidPluggyItemId(itemId)) {
+        return res.status(400).json({ error: 'Informe um itemId válido da conexão Pluggy.' });
     }
 
     try {

@@ -607,6 +607,31 @@
                     </div>
                 </div>
 
+                <!-- Aviso amigável sobre MeuPluggy (grátis) + Garantias de Segurança -->
+                <div class="card" id="meuPluggyGuideBanner" style="margin-bottom:18px; padding:16px 18px; background:linear-gradient(135deg, rgba(16,185,129,0.08), rgba(56,189,248,0.07)); border:1px solid rgba(56,189,248,0.24);">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+                        <div style="flex:1; min-width:240px;">
+                            <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+                                <span style="display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:8px; background:rgba(16,185,129,0.18); color:var(--success);"><i class="fa-solid fa-plug-circle-check"></i></span>
+                                <strong style="font-size:14px;">Primeira vez conectando bancos? (100% Grátis · ~2 min)</strong>
+                                <span class="tag" style="background:rgba(16,185,129,0.16); color:var(--success); font-size:10.5px;">Open Finance Somente Leitura</span>
+                            </div>
+                            <p style="font-size:12.5px; color:var(--text-sec); margin:0 0 10px 0; line-height:1.55;">
+                                Para sincronizar seus bancos de graça sem precisar configurar servidor ou chaves de API:
+                                <br><strong>1.</strong> Crie sua conta pessoal gratuita em <a href="https://meu.pluggy.ai/" target="_blank" rel="noopener noreferrer" style="color:var(--accent); font-weight:600; text-decoration:underline;">meu.pluggy.ai</a> e conecte seus bancos lá (até 5 contas grátis).
+                                <br><strong>2.</strong> Volte aqui, clique em <strong>Conectar via Pluggy</strong>, escolha o conector <strong>MeuPluggy</strong> e entre com seu e-mail/senha de lá.
+                                <br><strong>3.</strong> Prefere não criar conta na Pluggy? Sem problema — use o <strong>Importador CSV / OFX</strong> logo abaixo!
+                            </p>
+                            <div style="display:flex; gap:8px; flex-wrap:wrap; font-size:11px;">
+                                <span class="tag"><i class="fa-solid fa-lock" style="color:var(--success); margin-right:5px;"></i>Dados 100% isolados por conta (Firebase)</span>
+                                <span class="tag"><i class="fa-solid fa-shield-halved" style="color:var(--accent); margin-right:5px;"></i>API protegida por Token de Sessão</span>
+                                <span class="tag"><i class="fa-solid fa-eye" style="color:#A78BFA; margin-right:5px;"></i>Somente leitura — nunca movimenta dinheiro</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="dismissMeuPluggyGuide()" title="Ocultar aviso" style="flex-shrink:0;"><i class="fa-solid fa-xmark"></i> Entendi</button>
+                    </div>
+                </div>
+
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px;">
                     <h2 style="margin:0;">Instituições Financeiras Conectadas</h2>
                     <div class="autosync-pill-bar" id="pluggyAutoSyncStatusBar">
@@ -2306,6 +2331,6 @@
 <!-- TOAST CONTAINER -->
 <div class="toast-container" id="toastContainer"></div>
 
-<script src="js/app.js?v=24"></script>
+<script src="js/app.js?v=25"></script>
 </body>
 </html>

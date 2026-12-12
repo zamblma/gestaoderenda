@@ -1,3 +1,5 @@
+import { verifyFirebaseUser, checkRateLimit, getClientIp, isValidPluggyItemId } from './_security.js';
+
 // Vercel Serverless Function — Gera Connect Token oficial da Pluggy
 // Variáveis de ambiente necessárias na Vercel:
 //   PLUGGY_CLIENT_ID
@@ -38,6 +40,15 @@ export default async function handler(req, res) {
     setCors(req, res);
     if (req.method === 'OPTIONS') return res.status(200).end();
 
+    const authUser = await verifyFirebaseUser(req);
+    if (!authUser.ok) {
+        return res.status(authUser.status).json({ error: authUser.error });
+    }
+    const rl = checkRateLimit(`connect:${authUser.uid}:${getClientIp(req)}`, 20, 60 * 1000);
+    if (!rl.allowed) {
+        return res.status(429).json({ error: `Muitas requisições. Aguarde ${rl.retryAfterSec}s e tente novamente.` });
+    }
+
     const clientId = process.env.PLUGGY_CLIENT_ID;
     const clientSecret = process.env.PLUGGY_CLIENT_SECRET;
     if (!clientId || !clientSecret) {
@@ -60,8 +71,14 @@ export default async function handler(req, res) {
             });
         }
 
-        const itemId = req.body?.itemId || req.query?.itemId || undefined;
-        const tokenBody = itemId ? { itemId } : {};
+        const rawItemId = req.body?.itemId || req.query?.itemId || '';
+        const itemId = rawItemId ? String(rawItemId).trim() : undefined;
+        if (itemId && !isValidPluggyItemId(itemId)) {
+            return res.status(400).json({ error: 'Formato de itemId Pluggy inválido.' });
+        }
+        const tokenBody = itemId
+            ? { itemId, options: { clientUserId: authUser.uid } }
+            : { options: { clientUserId: authUser.uid } };
 
         const tokRes = await fetch('https://api.pluggy.ai/connect_token', {
             method: 'POST',

@@ -919,9 +919,41 @@ function translateFirebaseError(err) {
     return map[code] || err?.message || 'Erro inesperado na autenticação.';
 }
 
+function getUserStorageScope() {
+    const uid = (currentUser && currentUser.uid) ? currentUser.uid : 'anon';
+    return `${uid}_${currentProfileId || 'default'}`;
+}
+
+async function getAureonApiAuthHeaders(extra = {}) {
+    const headers = { ...extra };
+    try {
+        if (auth && auth.currentUser && typeof auth.currentUser.getIdToken === 'function') {
+            const token = await auth.currentUser.getIdToken();
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+        }
+    } catch (e) {
+        console.warn('Falha ao obter token de autenticação:', e.message);
+    }
+    return headers;
+}
+
+function dismissMeuPluggyGuide() {
+    const el = document.getElementById('meuPluggyGuideBanner');
+    if (el) el.style.display = 'none';
+    try { localStorage.setItem(`aureon_hide_meupluggy_${currentUser?.uid || 'anon'}`, '1'); } catch (e) {}
+}
+
+function updateMeuPluggyGuideVisibility() {
+    const el = document.getElementById('meuPluggyGuideBanner');
+    if (!el) return;
+    let hidden = false;
+    try { hidden = localStorage.getItem(`aureon_hide_meupluggy_${currentUser?.uid || 'anon'}`) === '1'; } catch (e) {}
+    el.style.display = hidden ? 'none' : '';
+}
+
 function clearSensitiveUI() {
     Object.keys(chartInstances).forEach(destroyChart);
-    ['recentTransactionsBody', 'incomeTableBody', 'expenseTableBody', 'investmentsTableBody', 'debtsTableBody', 'dreTableBody', 'budgetsContainer', 'goalsContainer', 'connectedBanksGrid', 'dashboardBanksStrip'].forEach(id => {
+    ['recentTransactionsBody', 'incomeTableBody', 'expenseTableBody', 'investmentsTableBody', 'debtsTableBody', 'dreTableBody', 'budgetsContainer', 'goalsContainer', 'connectedBanksGrid', 'dashboardBanksStrip', 'aiChatMessages', 'apiConsoleLog'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.innerHTML = '';
     });
@@ -932,6 +964,10 @@ function clearSensitiveUI() {
     const banner = document.getElementById('emailVerifyBanner');
     if (banner) banner.classList.remove('visible');
     sessionApiSecret = '';
+    parsedStatementRows = [];
+    if (typeof aiChatHistory !== 'undefined' && Array.isArray(aiChatHistory)) aiChatHistory.length = 0;
+    if (typeof latestFinancialSnapshot !== 'undefined') latestFinancialSnapshot = null;
+    if (typeof lastDetectedTransfers !== 'undefined' && Array.isArray(lastDetectedTransfers)) lastDetectedTransfers.length = 0;
     for (const k in renderedPages) delete renderedPages[k];
 }
 
@@ -2247,7 +2283,7 @@ function onProviderChange() {
 }
 
 function loadApiGatewayConfigUI() {
-    const key = 'aureon_api_gateway_' + currentProfileId;
+    const key = 'aureon_api_gateway_' + getUserStorageScope();
     const saved = JSON.parse(localStorage.getItem(key) || 'null');
     const defaultProxy = getDefaultPluggyProxyUrl();
     const isSameOriginVercel = defaultProxy === window.location.origin;
@@ -2276,6 +2312,7 @@ function loadApiGatewayConfigUI() {
         appendApiLog('Gateway Open Finance pronto. Configure a URL do seu Backend Proxy para conexões automáticas.', 'ok');
         appendApiLog('Para importar extratos agora mesmo sem backend, use o Importador CSV/OFX ao lado.', 'info');
     }
+    updateMeuPluggyGuideVisibility();
 }
 
 function saveApiGatewayConfig() {
@@ -2286,7 +2323,7 @@ function saveApiGatewayConfig() {
         webhookUrl: document.getElementById('apiWebhookUrl').value.trim()
     };
     sessionApiSecret = document.getElementById('apiClientSecret').value.trim();
-    localStorage.setItem('aureon_api_gateway_' + currentProfileId, JSON.stringify(cfg));
+    localStorage.setItem('aureon_api_gateway_' + getUserStorageScope(), JSON.stringify(cfg));
     localStorage.removeItem('nexus_api_gateway_' + currentProfileId);
     appendApiLog(`Configuração [${cfg.provider.toUpperCase()}] salva (Client Secret mantido apenas em memória).`, 'ok');
     showToast('Configurações salvas sem expor segredos no navegador.', 'success');
@@ -2325,7 +2362,7 @@ function getPluggyProxyBaseUrl() {
     const defaultProxy = getDefaultPluggyProxyUrl();
     const isSameOriginVercel = defaultProxy === window.location.origin;
     const inputVal = document.getElementById('apiBaseUrl')?.value?.trim();
-    const saved = JSON.parse(localStorage.getItem('aureon_api_gateway_' + currentProfileId) || 'null');
+    const saved = JSON.parse(localStorage.getItem('aureon_api_gateway_' + getUserStorageScope()) || 'null');
     let raw = inputVal || saved?.baseUrl || defaultProxy;
     if (
         !raw ||
@@ -2350,8 +2387,8 @@ async function launchPluggyConnect(existingItemId) {
     try {
         const connectUrl = `${proxyBase}/api/pluggy-connect${existingItemId ? '?itemId=' + encodeURIComponent(existingItemId) : ''}`;
         appendApiLog(`Solicitando Connect Token seguro em ${connectUrl}...`, 'info');
-        // Usa GET simples para evitar bloqueio de preflight CORS (OPTIONS) em redes/proxies restritos
-        const res = await fetch(connectUrl);
+        const authHeaders = await getAureonApiAuthHeaders();
+        const res = await fetch(connectUrl, { headers: authHeaders });
         const data = await res.json();
         if (!res.ok || !data.accessToken) {
             throw new Error(data.error || `HTTP ${res.status}`);
@@ -2415,7 +2452,8 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
             );
         }
         const syncUrl = `${proxyBase}/api/pluggy-sync?itemId=${encodeURIComponent(itemId)}&days=60${forceRefresh ? '&refresh=1' : ''}&_t=${Date.now()}`;
-        const res = await fetch(syncUrl, { cache: 'no-store' });
+        const authHeaders = await getAureonApiAuthHeaders();
+        const res = await fetch(syncUrl, { cache: 'no-store', headers: authHeaders });
         const data = await res.json();
         if (!res.ok || !data.ok) {
             throw new Error(data.error || `HTTP ${res.status}`);
@@ -2656,7 +2694,7 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
 }
 
 function getPluggyRefreshStorageKey(itemId) {
-    return `aureon_pluggy_refresh_${currentProfileId}_${itemId}`;
+    return `aureon_pluggy_refresh_${getUserStorageScope()}_${itemId}`;
 }
 
 function recordPluggyRefreshTime(itemId, ts = Date.now()) {
@@ -2783,8 +2821,10 @@ async function testApiHandshake() {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 9000);
     try {
+        const authHeaders = isPluggyProxy ? await getAureonApiAuthHeaders() : {};
         const res = await fetch(testUrl, {
             method: 'GET',
+            headers: authHeaders,
             signal: ctrl.signal
         });
         clearTimeout(timer);
@@ -2994,7 +3034,7 @@ function isLikelyDebitDescription(desc) {
 
 function getLearnedCategoryRules() {
     try {
-        return JSON.parse(localStorage.getItem('aureon_cat_rules_' + currentProfileId) || '[]');
+        return JSON.parse(localStorage.getItem('aureon_cat_rules_' + getUserStorageScope()) || '[]');
     } catch (e) {
         return [];
     }
@@ -3018,7 +3058,7 @@ function saveLearnedCategoryRule(desc, categoria, tipo) {
     const rules = getLearnedCategoryRules().filter(r => !(r.pattern === pattern && r.tipo === tipo));
     rules.unshift({ pattern, categoria, tipo });
     try {
-        localStorage.setItem('aureon_cat_rules_' + currentProfileId, JSON.stringify(rules.slice(0, 120)));
+        localStorage.setItem('aureon_cat_rules_' + getUserStorageScope(), JSON.stringify(rules.slice(0, 120)));
     } catch (e) {}
     return pattern;
 }
@@ -5583,9 +5623,10 @@ async function handleAiChatSubmit(e) {
     if (canTryServer) {
         const thinkingEl = appendAiMessage('Analisando seus dados...', 'bot');
         try {
+            const authHeaders = await getAureonApiAuthHeaders({ 'Content-Type': 'application/json' });
             const res = await fetch(`${proxyBase}/api/ai-assistant`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: authHeaders,
                 body: JSON.stringify({
                     question,
                     history: aiChatHistory.slice(-6),
@@ -5899,7 +5940,7 @@ let lastDetectedTransfers = [];
 
 function getDeletedPluggyIds() {
     try {
-        const raw = localStorage.getItem('aureon_deleted_pluggy_ids_' + currentProfileId);
+        const raw = localStorage.getItem('aureon_deleted_pluggy_ids_' + getUserStorageScope());
         return new Set(JSON.parse(raw || '[]'));
     } catch (e) {
         return new Set();
@@ -5913,13 +5954,13 @@ function rememberDeletedPluggyId(pluggyTxId) {
         set.add(pluggyTxId);
         // Mantém até 1000 IDs mais recentes para evitar crescer indefinidamente
         const arr = [...set].slice(-1000);
-        localStorage.setItem('aureon_deleted_pluggy_ids_' + currentProfileId, JSON.stringify(arr));
+        localStorage.setItem('aureon_deleted_pluggy_ids_' + getUserStorageScope(), JSON.stringify(arr));
     } catch (e) {}
 }
 
 function getDismissedAuditKeys() {
     try {
-        const raw = localStorage.getItem('aureon_audit_dismissed_' + currentProfileId);
+        const raw = localStorage.getItem('aureon_audit_dismissed_' + getUserStorageScope());
         return new Set(JSON.parse(raw || '[]'));
     } catch (e) {
         return new Set();
@@ -5947,7 +5988,7 @@ async function dismissAuditItem(key) {
     try {
         const set = getDismissedAuditKeys();
         set.add(key);
-        localStorage.setItem('aureon_audit_dismissed_' + currentProfileId, JSON.stringify([...set]));
+        localStorage.setItem('aureon_audit_dismissed_' + getUserStorageScope(), JSON.stringify([...set]));
     } catch (e) {}
     await renderCashflowAnalysisModal();
     const txs = await loadTransactions();
@@ -5957,7 +5998,7 @@ async function dismissAuditItem(key) {
 
 async function restoreDismissedAuditItems() {
     try {
-        localStorage.removeItem('aureon_audit_dismissed_' + currentProfileId);
+        localStorage.removeItem('aureon_audit_dismissed_' + getUserStorageScope());
     } catch (e) {}
     await renderCashflowAnalysisModal();
     const txs = await loadTransactions();
