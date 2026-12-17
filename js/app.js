@@ -52,11 +52,31 @@ let marketRates = {
     btc: 512000
 };
 
-let userPrefs = JSON.parse(
-    localStorage.getItem('aureonPrefs') ||
-    localStorage.getItem('nexusPrefs') ||
-    '{"currency":"BRL","theme":"dark","privacy":false,"budgetAlerts":true,"autoLockMinutes":15,"experienceMode":"simple","onboardingDone":false,"hideGettingStarted":false}'
-);
+const DEFAULT_USER_PREFS = {
+    currency: 'BRL',
+    theme: 'dark',
+    privacy: false,
+    budgetAlerts: true,
+    autoLockMinutes: 15,
+    experienceMode: 'simple',
+    onboardingDone: false,
+    hideGettingStarted: false,
+    pluggyAutoSyncHourly: true,
+    savingsTargetPct: 20
+};
+
+const _core = window.AureonCore || {};
+const safeGetJSON = (k, fb) => (_core.safeStorageGetJSON ? _core.safeStorageGetJSON(k, fb) : (() => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? fb; } catch { return fb; } })());
+const safeSetJSON = (k, v) => (_core.safeStorageSetJSON ? _core.safeStorageSetJSON(k, v) : (() => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } })());
+const roundCents = (v) => (_core.roundCents ? _core.roundCents(v) : (Math.round(((parseFloat(v) || 0) + Number.EPSILON) * 100) / 100));
+const addMoney = (a, b) => (_core.addMoney ? _core.addMoney(a, b) : roundCents((parseFloat(a) || 0) + (parseFloat(b) || 0)));
+const subMoney = (a, b) => (_core.subMoney ? _core.subMoney(a, b) : roundCents((parseFloat(a) || 0) - (parseFloat(b) || 0)));
+const sumMoney = (items, fn) => (_core.sumMoney ? _core.sumMoney(items, fn) : roundCents((items || []).reduce((s, x) => s + (parseFloat(fn ? fn(x) : x) || 0), 0)));
+
+let userPrefs = {
+    ...DEFAULT_USER_PREFS,
+    ...(safeGetJSON('aureonPrefs', null) || safeGetJSON('nexusPrefs', null) || {})
+};
 if (typeof userPrefs.autoLockMinutes === 'undefined') userPrefs.autoLockMinutes = 15;
 if (!userPrefs.experienceMode) userPrefs.experienceMode = 'simple';
 if (typeof userPrefs.pluggyAutoSyncHourly === 'undefined') userPrefs.pluggyAutoSyncHourly = true;
@@ -260,13 +280,16 @@ function esc(str) {
 }
 
 function formatMoney(v) {
-    const num = parseFloat(v) || 0;
     const cur = userPrefs.currency || 'BRL';
+    if (_core.formatCurrencyBRL) {
+        return _core.formatCurrencyBRL(v, cur, marketRates);
+    }
+    let num = roundCents(v);
+    if (cur === 'USD' && marketRates.usd > 0) num = roundCents(num / marketRates.usd);
+    if (cur === 'EUR' && marketRates.eur > 0) num = roundCents(num / marketRates.eur);
+    if (Math.abs(num) < 0.005) num = 0;
     const locale = cur === 'USD' ? 'en-US' : cur === 'EUR' ? 'de-DE' : 'pt-BR';
-    let converted = num;
-    if (cur === 'USD' && marketRates.usd > 0) converted = num / marketRates.usd;
-    if (cur === 'EUR' && marketRates.eur > 0) converted = num / marketRates.eur;
-    return converted.toLocaleString(locale, { style: 'currency', currency: cur });
+    return new Intl.NumberFormat(locale, { style: 'currency', currency: cur }).format(num);
 }
 
 function formatBRL(v) {
@@ -379,13 +402,18 @@ function showToast(message, type = 'info') {
 /* ---------- THEME, PRIVACY, SIDEBAR & PERIOD ---------- */
 function animateMoneyValue(el, targetValue, duration = 460) {
     if (!el) return;
-    const target = parseFloat(targetValue) || 0;
+    if (el._animRaf) {
+        cancelAnimationFrame(el._animRaf);
+        el._animRaf = null;
+    }
+    const target = roundCents(targetValue);
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced || document.body.classList.contains('privacy-mode')) {
+        el.dataset.animVal = String(target);
         el.textContent = formatMoney(target);
         return;
     }
-    const startVal = parseFloat(el.dataset.animVal || '0') || 0;
+    const startVal = roundCents(el.dataset.animVal || '0');
     el.dataset.animVal = String(target);
     if (Math.abs(target - startVal) < 0.01) {
         el.textContent = formatMoney(target);
@@ -396,10 +424,14 @@ function animateMoneyValue(el, targetValue, duration = 460) {
         const t = Math.min(1, (now - startTime) / duration);
         const eased = 1 - Math.pow(1 - t, 3);
         el.textContent = formatMoney(startVal + (target - startVal) * eased);
-        if (t < 1) requestAnimationFrame(step);
-        else el.textContent = formatMoney(target);
+        if (t < 1) {
+            el._animRaf = requestAnimationFrame(step);
+        } else {
+            el._animRaf = null;
+            el.textContent = formatMoney(target);
+        }
     }
-    requestAnimationFrame(step);
+    el._animRaf = requestAnimationFrame(step);
 }
 
 function getChartTooltipOptions() {
@@ -432,7 +464,7 @@ function createAreaGradient(canvasEl, colorTop, colorBottom) {
 }
 
 function persistPrefs() {
-    localStorage.setItem('aureonPrefs', JSON.stringify(userPrefs));
+    safeSetJSON('aureonPrefs', userPrefs);
 }
 
 function applyExperienceModeUI() {
@@ -841,17 +873,15 @@ function getLocalStoreKey(pid) {
 function getLocalDataset(pid) {
     const key = getLocalStoreKey(pid);
     const legacyKey = 'nexus_local_store_' + (pid || currentProfileId || 'default');
-    const raw = localStorage.getItem(key) || localStorage.getItem(legacyKey);
-    if (raw) {
-        try { return JSON.parse(raw); } catch (e) { /* reseed */ }
-    }
+    const existing = safeGetJSON(key, null) || safeGetJSON(legacyKey, null);
+    if (existing && typeof existing === 'object') return existing;
     const seeded = buildDefaultDemoDataset();
-    localStorage.setItem(key, JSON.stringify(seeded));
+    safeSetJSON(key, seeded);
     return seeded;
 }
 
 function saveLocalDataset(data, pid) {
-    localStorage.setItem(getLocalStoreKey(pid), JSON.stringify(data));
+    safeSetJSON(getLocalStoreKey(pid), data);
 }
 
 function shouldUseLocalOnly() {
@@ -1804,16 +1834,16 @@ async function renderDashboard() {
     ]);
 
     const isCreditCardBank = b => b.tipoConta === 'Cartão de Crédito' || b.pluggyAccountType === 'CREDIT';
-    const bankTotal = banks.filter(b => !isCreditCardBank(b)).reduce((s, b) => s + (parseFloat(b.saldo) || 0), 0);
-    const invTotal = investments.reduce((s, i) => s + (parseFloat(i.valor) || 0), 0);
-    const debtTotal = debts.reduce((s, d) => s + (parseFloat(d.valorTotal) || 0), 0);
-    const netWorth = bankTotal + invTotal - debtTotal;
+    const bankTotal = sumMoney(banks.filter(b => !isCreditCardBank(b)), b => b.saldo);
+    const invTotal = sumMoney(investments, i => i.valor);
+    const debtTotal = sumMoney(debts, d => d.valorTotal);
+    const netWorth = subMoney(addMoney(bankTotal, invTotal), debtTotal);
 
     const monthTxs = getMonthTransactions(transactions);
     const monthConfirmed = monthTxs.filter(t => (t.status || 'Confirmado') === 'Confirmado' && !isInternalTransfer(t));
-    const totalIncome = monthConfirmed.filter(t => t.tipo === 'receita').reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
-    const totalExpense = monthConfirmed.filter(t => t.tipo === 'despesa').reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
-    const cashGen = totalIncome - totalExpense;
+    const totalIncome = sumMoney(monthConfirmed.filter(t => t.tipo === 'receita'), t => t.valor);
+    const totalExpense = sumMoney(monthConfirmed.filter(t => t.tipo === 'despesa'), t => t.valor);
+    const cashGen = subMoney(totalIncome, totalExpense);
     const savingsRate = totalIncome > 0 ? (cashGen / totalIncome) * 100 : 0;
 
     updateGettingStartedChecklist(transactions, budgets, goals);
@@ -2303,7 +2333,7 @@ function onProviderChange() {
 
 function loadApiGatewayConfigUI() {
     const key = 'aureon_api_gateway_' + getUserStorageScope();
-    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    const saved = safeGetJSON(key, null);
     const defaultProxy = getDefaultPluggyProxyUrl();
     const isSameOriginVercel = defaultProxy === window.location.origin;
     if (saved) {
@@ -2381,7 +2411,7 @@ function getPluggyProxyBaseUrl() {
     const defaultProxy = getDefaultPluggyProxyUrl();
     const isSameOriginVercel = defaultProxy === window.location.origin;
     const inputVal = document.getElementById('apiBaseUrl')?.value?.trim();
-    const saved = JSON.parse(localStorage.getItem('aureon_api_gateway_' + getUserStorageScope()) || 'null');
+    const saved = safeGetJSON('aureon_api_gateway_' + getUserStorageScope(), null);
     let raw = inputVal || saved?.baseUrl || defaultProxy;
     if (
         !raw ||
@@ -3555,18 +3585,18 @@ async function renderReceitas() {
         }
     }
 
-    const total = monthConfirmed.reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
-    const ativa = monthConfirmed.filter(t => !isPassiveIncome(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
-    const passiva = monthConfirmed.filter(t => isPassiveIncome(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
-    const mrr = monthIncomes.filter(t => t.recorrencia === 'Mensal' && !isInternalTransfer(t)).reduce((s, t) => s + (parseFloat(t.valor) || 0), 0);
+    const total = sumMoney(monthConfirmed, t => t.valor);
+    const ativa = sumMoney(monthConfirmed.filter(t => !isPassiveIncome(t)), t => t.valor);
+    const passiva = sumMoney(monthConfirmed.filter(t => isPassiveIncome(t)), t => t.valor);
+    const mrr = sumMoney(monthIncomes.filter(t => t.recorrencia === 'Mensal' && !isInternalTransfer(t)), t => t.valor);
 
-    document.getElementById('kpiReceitaTotalVal').textContent = formatMoney(total);
+    animateMoneyValue(document.getElementById('kpiReceitaTotalVal'), total);
     document.getElementById('kpiReceitaTotalTrend').textContent = `${monthConfirmed.length} entradas confirmadas`;
-    document.getElementById('kpiRendaAtivaVal').textContent = formatMoney(ativa);
+    animateMoneyValue(document.getElementById('kpiRendaAtivaVal'), ativa);
     document.getElementById('kpiRendaAtivaTrend').textContent = total > 0 ? ((ativa / total) * 100).toFixed(1) + '% da renda total' : '0%';
-    document.getElementById('kpiRendaPassivaVal').textContent = formatMoney(passiva);
+    animateMoneyValue(document.getElementById('kpiRendaPassivaVal'), passiva);
     document.getElementById('kpiRendaPassivaTrend').textContent = total > 0 ? ((passiva / total) * 100).toFixed(1) + '% independência' : '0%';
-    document.getElementById('kpiMRRVal').textContent = formatMoney(mrr);
+    animateMoneyValue(document.getElementById('kpiMRRVal'), mrr);
     document.getElementById('kpiMRRTrend').textContent = 'Previsibilidade mensal recorrente';
 
     const statusFilter = document.getElementById('incomeStatusFilter')?.value || 'todos';
@@ -3665,13 +3695,13 @@ async function renderDespesas() {
     });
     const pct = total > 0 ? ((biggestVal / total) * 100).toFixed(1) : '0';
 
-    document.getElementById('kpiDespesaTotalVal').textContent = formatMoney(total);
+    animateMoneyValue(document.getElementById('kpiDespesaTotalVal'), total);
     document.getElementById('kpiDespesaTotalTrend').textContent = `${monthConfirmed.length} despesas pagas`;
     document.getElementById('kpiMaiorCategoriaVal').textContent = biggestCat;
     document.getElementById('kpiMaiorCategoriaTrend').textContent = `${pct}% do total`;
-    document.getElementById('kpiGastoMedioVal').textContent = formatMoney(dailyAvg);
+    animateMoneyValue(document.getElementById('kpiGastoMedioVal'), dailyAvg);
     document.getElementById('kpiGastoMedioTrend').textContent = `Base ${daysInMonth} dias`;
-    document.getElementById('kpiDespesaPendenteVal').textContent = formatMoney(pendingSum);
+    animateMoneyValue(document.getElementById('kpiDespesaPendenteVal'), pendingSum);
     document.getElementById('kpiDespesaPendenteTrend').textContent = `${monthPending.length} contas pendentes`;
 
     // Popula seletor de bancos das despesas do mês preservando a escolha atual
@@ -4731,11 +4761,13 @@ function setTransactionType(type) {
 }
 
 async function saveTransaction() {
+    if (_core.clearFormErrors) _core.clearFormErrors('transactionModal');
     const rawId = document.getElementById('transactionId').value;
     const parentRecurringId = document.getElementById('transactionParentRecurringId')?.value || '';
     const id = rawId && !rawId.startsWith('virt_') ? rawId : '';
     const descricao = document.getElementById('tDescricao').value.trim();
-    const valor = parseFloat(document.getElementById('tValor').value);
+    const rawValor = parseFloat(String(document.getElementById('tValor').value || '').replace(',', '.'));
+    const valor = roundCents(rawValor);
     const data = document.getElementById('tData').value;
     const hora = normalizeTimeHHMM(document.getElementById('tHora')?.value || '');
     const categoria = document.getElementById('tCategoria').value;
@@ -4746,8 +4778,22 @@ async function saveTransaction() {
     let status = document.getElementById('tStatus').value;
     const tipo = document.querySelector('#typeToggle input:checked')?.value || 'receita';
 
-    if (!descricao || isNaN(valor) || !data) {
-        showToast('Preencha descrição, valor e data.', 'warning');
+    let hasErr = false;
+    if (!descricao) {
+        if (_core.setFieldError) _core.setFieldError('tDescricao', 'Informe uma descrição para o lançamento.');
+        hasErr = true;
+    }
+    if (!Number.isFinite(rawValor) || valor <= 0) {
+        if (_core.setFieldError) _core.setFieldError('tValor', 'Informe um valor maior que R$ 0,00.');
+        hasErr = true;
+    }
+    if (!data || (_core.isValidIsoDate && !_core.isValidIsoDate(data))) {
+        if (_core.setFieldError) _core.setFieldError('tData', 'Informe uma data válida.');
+        hasErr = true;
+    }
+    if (hasErr) {
+        if (_core.focusFirstInvalid) _core.focusFirstInvalid('transactionModal');
+        showToast('Revise os campos destacados em vermelho.', 'warning');
         return;
     }
 
@@ -6404,14 +6450,19 @@ async function openInvestmentModal(editId) {
 }
 function closeInvestmentModal() { document.getElementById('investmentModal').classList.remove('open'); }
 async function saveInvestment() {
+    if (_core.clearFormErrors) _core.clearFormErrors('investmentModal');
     const id = document.getElementById('investmentId').value;
     const nome = document.getElementById('invNome').value.trim();
     const classe = document.getElementById('invClasse').value;
     const corretora = document.getElementById('invCorretora').value.trim();
-    const valor = parseFloat(document.getElementById('invValor').value);
-    const rentabilidade = parseFloat(document.getElementById('invRentabilidade').value) || 0;
-    const dividendos = parseFloat(document.getElementById('invDividendos').value) || 0;
-    if (!nome || isNaN(valor)) { showToast('Informe o ativo e o valor investido.', 'warning'); return; }
+    const rawValor = parseFloat(String(document.getElementById('invValor').value || '').replace(',', '.'));
+    const valor = roundCents(rawValor);
+    const rentabilidade = roundCents(parseFloat(document.getElementById('invRentabilidade').value) || 0);
+    const dividendos = roundCents(Math.max(0, parseFloat(document.getElementById('invDividendos').value) || 0));
+    let hasErr = false;
+    if (!nome) { if (_core.setFieldError) _core.setFieldError('invNome', 'Informe o nome do ativo.'); hasErr = true; }
+    if (!Number.isFinite(rawValor) || valor <= 0) { if (_core.setFieldError) _core.setFieldError('invValor', 'Informe um valor investido maior que zero.'); hasErr = true; }
+    if (hasErr) { if (_core.focusFirstInvalid) _core.focusFirstInvalid('investmentModal'); showToast('Revise os campos do investimento.', 'warning'); return; }
     const payload = { nome, classe, corretora, valor, rentabilidade, dividendos };
     if (id) payload.id = id;
     await upsertDoc('investments', payload);
@@ -6446,10 +6497,17 @@ async function openBudgetModal(editId) {
 }
 function closeBudgetModal() { document.getElementById('budgetModal').classList.remove('open'); }
 async function saveBudget() {
+    if (_core.clearFormErrors) _core.clearFormErrors('budgetModal');
     const id = document.getElementById('budgetId').value;
     const categoria = document.getElementById('budgetCategoria').value;
-    const limite = parseFloat(document.getElementById('budgetLimite').value);
-    if (isNaN(limite) || limite <= 0) { showToast('Defina um limite válido.', 'warning'); return; }
+    const rawLim = parseFloat(String(document.getElementById('budgetLimite').value || '').replace(',', '.'));
+    const limite = roundCents(rawLim);
+    if (!Number.isFinite(rawLim) || limite <= 0) {
+        if (_core.setFieldError) _core.setFieldError('budgetLimite', 'Defina um limite mensal maior que R$ 0,00.');
+        if (_core.focusFirstInvalid) _core.focusFirstInvalid('budgetModal');
+        showToast('Defina um limite válido.', 'warning');
+        return;
+    }
     const payload = { categoria, limite };
     if (id) payload.id = id;
     await upsertDoc('budgets', payload);
@@ -6490,13 +6548,20 @@ async function openGoalModal(editId) {
 }
 function closeGoalModal() { document.getElementById('goalModal').classList.remove('open'); }
 async function saveGoal() {
+    if (_core.clearFormErrors) _core.clearFormErrors('goalModal');
     const id = document.getElementById('goalId').value;
     const titulo = document.getElementById('goalTitulo').value.trim();
-    const valorAlvo = parseFloat(document.getElementById('goalAlvo').value);
-    const valorAtual = parseFloat(document.getElementById('goalAtual').value) || 0;
+    const rawAlvo = parseFloat(String(document.getElementById('goalAlvo').value || '').replace(',', '.'));
+    const valorAlvo = roundCents(rawAlvo);
+    const rawAtual = parseFloat(String(document.getElementById('goalAtual').value || '0').replace(',', '.'));
+    const valorAtual = roundCents(Math.max(0, Number.isFinite(rawAtual) ? rawAtual : 0));
     const prazo = document.getElementById('goalPrazo').value;
     const icone = document.getElementById('goalIcone').value;
-    if (!titulo || isNaN(valorAlvo)) { showToast('Informe título e valor alvo.', 'warning'); return; }
+    let hasErr = false;
+    if (!titulo) { if (_core.setFieldError) _core.setFieldError('goalTitulo', 'Dê um nome para sua meta.'); hasErr = true; }
+    if (!Number.isFinite(rawAlvo) || valorAlvo <= 0) { if (_core.setFieldError) _core.setFieldError('goalAlvo', 'Informe um valor alvo maior que R$ 0,00.'); hasErr = true; }
+    if (prazo && _core.isValidIsoDate && !_core.isValidIsoDate(prazo)) { if (_core.setFieldError) _core.setFieldError('goalPrazo', 'Informe uma data de prazo válida.'); hasErr = true; }
+    if (hasErr) { if (_core.focusFirstInvalid) _core.focusFirstInvalid('goalModal'); showToast('Revise os campos da meta.', 'warning'); return; }
     const payload = { titulo, valorAlvo, valorAtual, prazo, icone };
     if (id) payload.id = id;
     await upsertDoc('goals', payload);
@@ -6522,13 +6587,20 @@ async function openGoalDepositModal(id) {
 }
 function closeGoalDepositModal() { document.getElementById('goalDepositModal').classList.remove('open'); }
 async function confirmGoalDeposit() {
+    if (_core.clearFormErrors) _core.clearFormErrors('goalDepositModal');
     const id = document.getElementById('goalDepositId').value;
-    const amount = parseFloat(document.getElementById('goalDepositAmount').value);
-    if (isNaN(amount) || amount <= 0) { showToast('Informe um valor válido para aporte.', 'warning'); return; }
+    const rawAmount = parseFloat(String(document.getElementById('goalDepositAmount').value || '').replace(',', '.'));
+    const amount = roundCents(rawAmount);
+    if (!Number.isFinite(rawAmount) || amount <= 0) {
+        if (_core.setFieldError) _core.setFieldError('goalDepositAmount', 'Informe um valor de aporte maior que R$ 0,00.');
+        if (_core.focusFirstInvalid) _core.focusFirstInvalid('goalDepositModal');
+        showToast('Informe um valor válido para aporte.', 'warning');
+        return;
+    }
     const goals = await loadGoals();
     const g = goals.find(x => x.id === id);
     if (!g) return;
-    g.valorAtual = (parseFloat(g.valorAtual) || 0) + amount;
+    g.valorAtual = addMoney(g.valorAtual || 0, amount);
     await upsertDoc('goals', g);
     closeGoalDepositModal();
     invalidateAndRefreshCurrent();
@@ -6560,13 +6632,18 @@ async function openDebtModal(editId) {
 }
 function closeDebtModal() { document.getElementById('debtModal').classList.remove('open'); }
 async function saveDebt() {
+    if (_core.clearFormErrors) _core.clearFormErrors('debtModal');
     const id = document.getElementById('debtId').value;
     const nome = document.getElementById('debtNome').value.trim();
-    const valorTotal = parseFloat(document.getElementById('debtTotal').value);
-    const valorOriginal = parseFloat(document.getElementById('debtOriginal').value) || valorTotal;
-    const taxaJuros = parseFloat(document.getElementById('debtTaxa').value) || 0;
-    const pagamentoMensal = parseFloat(document.getElementById('debtMensal').value) || 0;
-    if (!nome || isNaN(valorTotal)) { showToast('Informe nome e saldo devedor.', 'warning'); return; }
+    const rawTotal = parseFloat(String(document.getElementById('debtTotal').value || '').replace(',', '.'));
+    const valorTotal = roundCents(rawTotal);
+    const valorOriginal = roundCents(parseFloat(document.getElementById('debtOriginal').value) || valorTotal);
+    const taxaJuros = roundCents(Math.max(0, parseFloat(document.getElementById('debtTaxa').value) || 0));
+    const pagamentoMensal = roundCents(Math.max(0, parseFloat(document.getElementById('debtMensal').value) || 0));
+    let hasErr = false;
+    if (!nome) { if (_core.setFieldError) _core.setFieldError('debtNome', 'Informe o nome da dívida.'); hasErr = true; }
+    if (!Number.isFinite(rawTotal) || valorTotal <= 0) { if (_core.setFieldError) _core.setFieldError('debtTotal', 'Informe um saldo devedor maior que zero.'); hasErr = true; }
+    if (hasErr) { if (_core.focusFirstInvalid) _core.focusFirstInvalid('debtModal'); showToast('Revise os campos da dívida.', 'warning'); return; }
     const payload = { nome, valorTotal, valorOriginal, taxaJuros, pagamentoMensal };
     if (id) payload.id = id;
     await upsertDoc('debts', payload);
@@ -6578,9 +6655,9 @@ async function payDebtInstallment(id) {
     const debts = await loadDebts();
     const d = debts.find(x => x.id === id);
     if (!d) return;
-    const pmt = parseFloat(d.pagamentoMensal) || 0;
+    const pmt = roundCents(d.pagamentoMensal || 0);
     if (pmt <= 0) { showToast('Parcela mensal não configurada.', 'warning'); return; }
-    d.valorTotal = Math.max(0, (parseFloat(d.valorTotal) || 0) - pmt);
+    d.valorTotal = Math.max(0, subMoney(d.valorTotal || 0, pmt));
     await upsertDoc('debts', d);
     invalidateAndRefreshCurrent();
     showToast(`Parcela de ${formatMoney(pmt)} amortizada em "${d.nome}"!`, 'success');
@@ -6623,7 +6700,7 @@ async function saveProfile() {
 
     try {
         if (shouldUseLocalOnly()) {
-            const list = JSON.parse(localStorage.getItem('aureon_local_profiles') || localStorage.getItem('nexus_local_profiles') || '[]');
+            const list = safeGetJSON('aureon_local_profiles', null) || safeGetJSON('nexus_local_profiles', []);
             const newId = id || ('prof_' + Date.now());
             if (id) {
                 const idx = list.findIndex(x => x.id === id);
@@ -6632,7 +6709,7 @@ async function saveProfile() {
             } else {
                 list.push({ id: newId, nome, tipo });
             }
-            localStorage.setItem('aureon_local_profiles', JSON.stringify(list));
+            safeSetJSON('aureon_local_profiles', list);
         } else {
             const ref = db.collection('users').doc(currentUser.uid).collection('profiles');
             if (id) await ref.doc(id).set({ nome, tipo }, { merge: true });
@@ -6661,9 +6738,9 @@ function deleteCustomProfile(id) {
     const pName = profiles.find(p => p.id === id)?.nome || 'este perfil';
     showConfirm(`Excluir permanentemente o perfil "${pName}" e todos os lançamentos/bancos salvos nele?`, async () => {
         if (shouldUseLocalOnly()) {
-            const list = JSON.parse(localStorage.getItem('aureon_local_profiles') || localStorage.getItem('nexus_local_profiles') || '[]').filter(x => x.id !== id);
-            localStorage.setItem('aureon_local_profiles', JSON.stringify(list));
-            localStorage.removeItem(getLocalStoreKey(id));
+            const list = (safeGetJSON('aureon_local_profiles', null) || safeGetJSON('nexus_local_profiles', [])).filter(x => x.id !== id);
+            safeSetJSON('aureon_local_profiles', list);
+            try { localStorage.removeItem(getLocalStoreKey(id)); } catch (e) {}
         } else {
             try {
                 const profileRef = db.collection('users').doc(currentUser.uid).collection('profiles').doc(id);

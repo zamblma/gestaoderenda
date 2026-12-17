@@ -3,15 +3,15 @@
    ============================================================ */
 
 :root {
-    --bg-main: #050811;
-    --bg-elevated: rgba(11, 17, 32, 0.84);
-    --bg-card: rgba(15, 23, 42, 0.68);
+    --bg-main: #090E1A;
+    --bg-elevated: rgba(15, 23, 42, 0.88);
+    --bg-card: rgba(15, 23, 42, 0.72);
     --bg-card-solid: #0F172A;
-    --bg-card-hover: rgba(23, 35, 62, 0.82);
-    --bg-input: rgba(8, 13, 25, 0.78);
+    --bg-card-hover: rgba(30, 41, 59, 0.82);
+    --bg-input: rgba(9, 14, 26, 0.82);
     --accent: #38BDF8;
     --accent-2: #818CF8;
-    --accent-glow: rgba(56, 189, 248, 0.28);
+    --accent-glow: rgba(56, 189, 248, 0.24);
     --indigo: #6366F1;
     --purple: #A78BFA;
     --gold: #FBBF24;
@@ -25,33 +25,33 @@
     --text-main: #F8FAFC;
     --text-sec: #94A3B8;
     --text-muted: #64748B;
-    --border-color: rgba(148, 163, 184, 0.13);
-    --border-strong: rgba(148, 163, 184, 0.26);
-    --border-highlight: rgba(255, 255, 255, 0.07);
-    --glass-bg: rgba(9, 14, 28, 0.72);
-    --spotlight-color: rgba(56, 189, 248, 0.10);
-    --grid-dot: rgba(148, 163, 184, 0.09);
-    --sidebar-width: 272px;
-    --topbar-height: 72px;
-    --radius-sm: 9px;
-    --radius-md: 13px;
-    --radius-lg: 18px;
-    --radius-xl: 22px;
-    --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.24), inset 0 1px 0 var(--border-highlight);
-    --shadow-md: 0 14px 36px -12px rgba(0, 0, 0, 0.55), inset 0 1px 0 var(--border-highlight);
-    --shadow-lg: 0 28px 60px -15px rgba(0, 0, 0, 0.75);
+    --border-color: rgba(148, 163, 184, 0.14);
+    --border-strong: rgba(148, 163, 184, 0.28);
+    --border-highlight: rgba(255, 255, 255, 0.08);
+    --glass-bg: rgba(15, 23, 42, 0.74);
+    --spotlight-color: rgba(56, 189, 248, 0.09);
+    --grid-dot: rgba(148, 163, 184, 0.08);
+    --sidebar-width: 268px;
+    --topbar-height: 70px;
+    --radius-sm: 10px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --radius-xl: 20px;
+    --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.22), inset 0 1px 0 var(--border-highlight);
+    --shadow-md: 0 12px 32px -12px rgba(0, 0, 0, 0.52), inset 0 1px 0 var(--border-highlight);
+    --shadow-lg: 0 24px 56px -14px rgba(0, 0, 0, 0.72);
     --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-    --font-ui: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+    --font-ui: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 }
 
 [data-theme="light"] {
-    --bg-main: #F3F6FB;
-    --bg-elevated: rgba(255, 255, 255, 0.86);
-    --bg-card: rgba(255, 255, 255, 0.84);
+    --bg-main: #F8FAFC;
+    --bg-elevated: rgba(255, 255, 255, 0.90);
+    --bg-card: rgba(255, 255, 255, 0.92);
     --bg-card-solid: #FFFFFF;
-    --bg-card-hover: rgba(248, 250, 252, 0.96);
-    --bg-input: rgba(241, 245, 249, 0.85);
+    --bg-card-hover: #F8FAFC;
+    --bg-input: #F1F5F9;
     --accent: #0284C7;
     --accent-2: #6366F1;
     --accent-glow: rgba(2, 132, 199, 0.20);
@@ -193,7 +193,11 @@ body.app-locked .app-container {
 .mono,
 .kpi-value,
 .sensitive-val,
-.sim-result-box .value {
+.tx-amount-cell,
+.bank-card-balance .val,
+.exec-val,
+.sim-result-box .value,
+table td {
     font-variant-numeric: tabular-nums;
 }
 
@@ -201,11 +205,20 @@ body.app-locked .app-container {
     font-family: var(--font-mono);
 }
 
-/* Privacy Mode */
+/* Privacy Mode — Blur suave em valores financeiros */
+.sensitive-val {
+    transition: filter 0.28s var(--ease-out), opacity 0.24s var(--ease-out);
+}
 body.privacy-mode .sensitive-val {
-    filter: blur(9px);
+    filter: blur(10px);
+    opacity: 0.72;
     user-select: none;
-    transition: filter 0.25s var(--ease-out);
+    pointer-events: none;
+}
+body.privacy-mode #privacyBtn {
+    color: var(--accent);
+    border-color: rgba(56, 189, 248, 0.45);
+    background: var(--info-soft);
 }
 
 /* Scrollbar */
@@ -783,7 +796,7 @@ body.privacy-mode .sensitive-val {
 
 .page {
     display: none;
-    max-width: 1460px;
+    max-width: 1240px;
     width: 100%;
     min-width: 0;
     margin: 0 auto;
@@ -3935,5 +3948,219 @@ tbody tr:hover .tx-icon-pill {
     .period-nav span {
         min-width: 64px;
         font-size: 11px;
+    }
+}
+
+/* ============================================================
+   FINTECH POLISH: FOCUS, VALIDAÇÃO INLINE, MODAIS E CARDS MOBILE
+   ============================================================ */
+
+/* Foco acessível estilo Linear/Stripe */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* Feedback tátil elegante nos botões e linhas */
+.btn {
+    transition: transform 0.16s var(--ease-out), box-shadow 0.22s var(--ease-out), background 0.18s ease, border-color 0.18s ease;
+}
+.btn:active:not(:disabled) {
+    transform: translateY(1px) scale(0.985);
+}
+
+/* Entrada suave de linhas de lançamento */
+tbody tr {
+    animation: txRowEnter 0.26s var(--ease-out) both;
+}
+@keyframes txRowEnter {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Validação Inline de Formulários */
+.form-control.field-invalid,
+input.field-invalid,
+select.field-invalid {
+    border-color: var(--error) !important;
+    box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.18) !important;
+}
+.field-error-msg {
+    color: var(--error);
+    font-size: 11.5px;
+    font-weight: 600;
+    margin-top: 5px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    animation: fadeUp 0.2s var(--ease-out);
+}
+.field-error-msg::before {
+    content: "!";
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: var(--error-soft);
+    color: var(--error);
+    font-size: 10px;
+    font-weight: 800;
+    flex-shrink: 0;
+}
+
+/* Hierarquia consistente de modais e variante larga */
+.modal-wide {
+    max-width: 740px;
+}
+#cashflowAnalysisModal,
+#cardBillModal {
+    z-index: 1200;
+}
+#confirmModal {
+    z-index: 1500;
+}
+#onboardingModal {
+    z-index: 1850;
+}
+#authOverlay {
+    z-index: 2000;
+}
+#lockScreenOverlay {
+    z-index: 2500;
+}
+
+/* Utilitários extraídos do HTML para manter estilo limpo */
+.guide-banner-card {
+    margin-bottom: 18px;
+    padding: 16px 18px;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(56, 189, 248, 0.07));
+    border: 1px solid rgba(56, 189, 248, 0.24);
+}
+.card-bill-explain {
+    padding: 12px 14px;
+    margin-bottom: 14px;
+    background: rgba(56, 189, 248, 0.06);
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    font-size: 12.5px;
+    line-height: 1.55;
+}
+.card-bill-list {
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+/* Mobile-First: Área de toque confortável (>=44px) + Tabelas de Transações como Cards */
+@media (max-width: 768px) {
+    .btn,
+    .icon-btn,
+    .form-control,
+    select.form-control,
+    input.form-control {
+        min-height: 44px;
+    }
+    .btn-sm {
+        min-height: 38px;
+    }
+    .action-btn {
+        min-width: 36px;
+        min-height: 36px;
+    }
+
+    /* Transforma tabelas de transações em cards compactos no celular (zero rolagem horizontal!) */
+    table.tx-responsive-table {
+        display: block;
+        width: 100%;
+    }
+    table.tx-responsive-table thead {
+        display: none;
+    }
+    table.tx-responsive-table tbody {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    table.tx-responsive-table tr {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        grid-template-areas:
+            "desc amount"
+            "meta meta"
+            "foot actions";
+        gap: 6px 10px;
+        align-items: center;
+        background: var(--bg-input);
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-md);
+        padding: 12px;
+        transition: border-color 0.18s ease, transform 0.15s ease;
+    }
+    table.tx-responsive-table tr:active {
+        transform: scale(0.99);
+        border-color: var(--border-strong);
+    }
+    table.tx-responsive-table td {
+        padding: 0 !important;
+        border: none !important;
+        background: transparent !important;
+        min-width: 0;
+    }
+    table.tx-responsive-table td:nth-child(1) {
+        grid-area: desc;
+    }
+    table.tx-responsive-table td:nth-child(2) {
+        grid-area: amount;
+        text-align: right;
+        font-size: 14.5px;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+    table.tx-responsive-table td:nth-child(3) {
+        grid-area: meta;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+    table.tx-responsive-table td:nth-child(4) {
+        grid-area: foot;
+        font-size: 11.5px;
+        color: var(--text-sec);
+    }
+    table.tx-responsive-table td:nth-child(5) {
+        grid-area: actions;
+        justify-self: end;
+    }
+    /* Quando a tabela tem 6 colunas (Receitas / Despesas com Status + Ações) */
+    table.tx-responsive-table.tx-6col tr {
+        grid-template-areas:
+            "desc amount"
+            "cat status"
+            "date actions";
+    }
+    table.tx-responsive-table.tx-6col td:nth-child(3) { grid-area: cat; }
+    table.tx-responsive-table.tx-6col td:nth-child(4) { grid-area: date; }
+    table.tx-responsive-table.tx-6col td:nth-child(5) { grid-area: status; justify-self: end; }
+    table.tx-responsive-table.tx-6col td:nth-child(6) { grid-area: actions; justify-self: end; }
+
+    /* Garante que linhas de estado vazio (colspan) ocupem largura inteira */
+    table.tx-responsive-table tr:has(td[colspan]) {
+        display: block;
+        text-align: center;
+        padding: 22px 12px;
+    }
+
+    /* Respiro lateral e zero overflow horizontal na página inteira */
+    .main-wrapper,
+    .content-area,
+    .page,
+    .card,
+    .table-container {
+        max-width: 100%;
     }
 }
