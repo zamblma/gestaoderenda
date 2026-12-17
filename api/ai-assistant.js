@@ -1,4 +1,4 @@
-import { verifyFirebaseUser, checkRateLimit, getClientIp } from '../backend-pluggy/api/_security.js';
+import { setSecureCors, verifyFirebaseUser, checkRateLimit, getClientIp } from '../backend-pluggy/api/_security.js';
 
 // Vercel Serverless Function — Assistente Financeiro Conversacional (Estilo Pierre)
 // Suporta 100% GRÁTIS (sem cartão de crédito):
@@ -6,34 +6,6 @@ import { verifyFirebaseUser, checkRateLimit, getClientIp } from '../backend-plug
 //   - ou GROQ_API_KEY (Groq Cloud — https://console.groq.com/keys)
 // Se nenhuma chave estiver configurada na Vercel, retorna { mode: 'local_fallback', reason: 'no_key' }
 // para o frontend usar o motor local gratuito sem erros.
-
-function setCors(req, res) {
-    const allowedList = String(process.env.ALLOWED_ORIGIN || 'https://zamblma.github.io')
-        .split(',')
-        .map(s => s.trim().replace(/\/+$/, ''))
-        .filter(Boolean);
-    const origin = (req.headers.origin || '').trim().replace(/\/+$/, '');
-    const host = (req.headers.host || '').trim();
-    const sameOriginHttps = host ? `https://${host}` : '';
-
-    if (
-        origin && (
-            origin === sameOriginHttps ||
-            allowedList.includes(origin) ||
-            origin === 'https://zamblma.github.io' ||
-            origin.startsWith('http://localhost:') ||
-            origin.startsWith('http://127.0.0.1:')
-        )
-    ) {
-        res.setHeader('Access-Control-Allow-Origin', origin);
-    } else if (sameOriginHttps) {
-        res.setHeader('Access-Control-Allow-Origin', sameOriginHttps);
-    }
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-}
 
 function buildSystemPrompt(context) {
     return [
@@ -251,7 +223,7 @@ async function callGroq(apiKey, systemText, history, question) {
 }
 
 export default async function handler(req, res) {
-    setCors(req, res);
+    setSecureCors(req, res, 'POST, OPTIONS');
     if (req.method === 'OPTIONS') return res.status(200).end();
     if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' });
 

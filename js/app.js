@@ -924,17 +924,36 @@ function getUserStorageScope() {
     return `${uid}_${currentProfileId || 'default'}`;
 }
 
-async function getAureonApiAuthHeaders(extra = {}) {
+async function getAureonApiAuthHeaders(extra = {}, forceRefresh = false) {
     const headers = { ...extra };
     try {
-        if (auth && auth.currentUser && typeof auth.currentUser.getIdToken === 'function') {
-            const token = await auth.currentUser.getIdToken();
-            if (token) headers['Authorization'] = `Bearer ${token}`;
+        const fbUser = (auth && auth.currentUser && typeof auth.currentUser.getIdToken === 'function')
+            ? auth.currentUser
+            : (currentUser && typeof currentUser.getIdToken === 'function' ? currentUser : null);
+        if (fbUser) {
+            const token = await fbUser.getIdToken(!!forceRefresh);
+            if (token) {
+                headers['Authorization'] = `Bearer ${token}`;
+                headers['X-Firebase-Token'] = token;
+            }
         }
     } catch (e) {
         console.warn('Falha ao obter token de autenticação:', e.message);
     }
     return headers;
+}
+
+async function fetchAureonApi(url, options = {}) {
+    const baseHeaders = options.headers || {};
+    const headers1 = await getAureonApiAuthHeaders(baseHeaders, false);
+    const res1 = await fetch(url, { ...options, headers: headers1 });
+    if (res1.status === 401) {
+        const headers2 = await getAureonApiAuthHeaders(baseHeaders, true);
+        if (headers2['Authorization'] && headers2['Authorization'] !== headers1['Authorization']) {
+            return await fetch(url, { ...options, headers: headers2 });
+        }
+    }
+    return res1;
 }
 
 function dismissMeuPluggyGuide() {
@@ -2293,7 +2312,7 @@ function loadApiGatewayConfigUI() {
         const shouldResetToDefault = !saved.baseUrl ||
             saved.baseUrl.includes('seu-projeto.vercel.app') ||
             saved.baseUrl.includes('api.pluggy.ai') ||
-            (isSameOriginVercel && saved.baseUrl.includes('gestaoderenda-backend-pluggy.vercel.app'));
+            (isSameOriginVercel && /\.vercel\.app/i.test(saved.baseUrl));
         const savedUrl = shouldResetToDefault ? defaultProxy : saved.baseUrl;
         if (document.getElementById('apiBaseUrl')) document.getElementById('apiBaseUrl').value = savedUrl;
         if (document.getElementById('apiClientId')) document.getElementById('apiClientId').value = saved.clientId || '';
@@ -2368,7 +2387,7 @@ function getPluggyProxyBaseUrl() {
         !raw ||
         raw.includes('seu-projeto.vercel.app') ||
         raw.includes('api.pluggy.ai') ||
-        (isSameOriginVercel && raw.includes('gestaoderenda-backend-pluggy.vercel.app'))
+        (isSameOriginVercel && /\.vercel\.app/i.test(raw))
     ) {
         raw = defaultProxy;
     }
@@ -2387,8 +2406,7 @@ async function launchPluggyConnect(existingItemId) {
     try {
         const connectUrl = `${proxyBase}/api/pluggy-connect${existingItemId ? '?itemId=' + encodeURIComponent(existingItemId) : ''}`;
         appendApiLog(`Solicitando Connect Token seguro em ${connectUrl}...`, 'info');
-        const authHeaders = await getAureonApiAuthHeaders();
-        const res = await fetch(connectUrl, { headers: authHeaders });
+        const res = await fetchAureonApi(connectUrl);
         const data = await res.json();
         if (!res.ok || !data.accessToken) {
             throw new Error(data.error || `HTTP ${res.status}`);
@@ -2452,8 +2470,7 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
             );
         }
         const syncUrl = `${proxyBase}/api/pluggy-sync?itemId=${encodeURIComponent(itemId)}&days=60${forceRefresh ? '&refresh=1' : ''}&_t=${Date.now()}`;
-        const authHeaders = await getAureonApiAuthHeaders();
-        const res = await fetch(syncUrl, { cache: 'no-store', headers: authHeaders });
+        const res = await fetchAureonApi(syncUrl, { cache: 'no-store' });
         const data = await res.json();
         if (!res.ok || !data.ok) {
             throw new Error(data.error || `HTTP ${res.status}`);
@@ -2821,12 +2838,9 @@ async function testApiHandshake() {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 9000);
     try {
-        const authHeaders = isPluggyProxy ? await getAureonApiAuthHeaders() : {};
-        const res = await fetch(testUrl, {
-            method: 'GET',
-            headers: authHeaders,
-            signal: ctrl.signal
-        });
+        const res = isPluggyProxy
+            ? await fetchAureonApi(testUrl, { method: 'GET', signal: ctrl.signal })
+            : await fetch(testUrl, { method: 'GET', signal: ctrl.signal });
         clearTimeout(timer);
         if (res.ok) {
             appendApiLog(`HTTP ${res.status} OK — Endpoint respondeu com sucesso! Pronto para conectar via Pluggy.`, 'ok');
@@ -5623,10 +5637,9 @@ async function handleAiChatSubmit(e) {
     if (canTryServer) {
         const thinkingEl = appendAiMessage('Analisando seus dados...', 'bot');
         try {
-            const authHeaders = await getAureonApiAuthHeaders({ 'Content-Type': 'application/json' });
-            const res = await fetch(`${proxyBase}/api/ai-assistant`, {
+            const res = await fetchAureonApi(`${proxyBase}/api/ai-assistant`, {
                 method: 'POST',
-                headers: authHeaders,
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     question,
                     history: aiChatHistory.slice(-6),

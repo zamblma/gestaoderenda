@@ -1,37 +1,7 @@
-import { verifyFirebaseUser, checkRateLimit, getClientIp, isValidPluggyItemId } from './_security.js';
+import { setSecureCors, verifyFirebaseUser, checkRateLimit, getClientIp, isValidPluggyItemId } from './_security.js';
 
 // Vercel Serverless Function — Puxa contas, saldos ao vivo, faturas (/bills) e extratos (/v2/transactions) da Pluggy
 // Endpoint: GET /api/pluggy-sync?itemId=<ITEM_ID>&days=60&refresh=1
-
-function setCors(req, res) {
-    const allowedList = String(process.env.ALLOWED_ORIGIN || 'https://zamblma.github.io')
-        .split(',')
-        .map(s => s.trim().replace(/\/+$/, ''))
-        .filter(Boolean);
-    const origin = (req.headers.origin || '').trim().replace(/\/+$/, '');
-    const host = (req.headers.host || '').trim();
-    const sameOriginHttps = host ? `https://${host}` : '';
-
-    if (
-        origin && (
-            origin === sameOriginHttps ||
-            allowedList.includes(origin) ||
-            origin === 'https://zamblma.github.io' ||
-            origin.startsWith('http://localhost:') ||
-            origin.startsWith('http://127.0.0.1:')
-        )
-    ) {
-        res.setHeader('Access-Control-Allow-Origin', origin);
-    } else if (sameOriginHttps && !origin) {
-        res.setHeader('Access-Control-Allow-Origin', sameOriginHttps);
-    } else {
-        res.setHeader('Access-Control-Allow-Origin', allowedList[0] || sameOriginHttps || 'https://zamblma.github.io');
-    }
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-}
 
 async function getPluggyApiKey() {
     const clientId = process.env.PLUGGY_CLIENT_ID;
@@ -286,7 +256,7 @@ async function fetchAccountTransactions(accId, fromIso, toIso, headers) {
 }
 
 export default async function handler(req, res) {
-    setCors(req, res);
+    setSecureCors(req, res, 'GET, POST, OPTIONS');
     if (req.method === 'OPTIONS') return res.status(200).end();
 
     const authUser = await verifyFirebaseUser(req);

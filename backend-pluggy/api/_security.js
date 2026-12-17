@@ -1,6 +1,6 @@
 // Módulo interno de segurança compartilhado pelas Serverless Functions da Vercel
 // (Prefixo "_" evita exposição como rota HTTP pública na Vercel)
-// Verifica Firebase ID Token via Identity Toolkit + aplica Rate Limiting em memória.
+// Verifica Firebase ID Token via Identity Toolkit + CORS consistente + Rate Limiting.
 
 const FIREBASE_WEB_API_KEY = process.env.FIREBASE_WEB_API_KEY || 'AIzaSyBfXsa-oT_gJJjhI42euD5HyBNoc3FHwkI';
 
@@ -10,6 +10,42 @@ const TOKEN_CACHE_TTL_MS = 3 * 60 * 1000;
 
 // Rate limit em janela deslizante (em memória por instância serverless)
 const rateBuckets = new Map();
+
+export function setSecureCors(req, res, methods = 'GET, POST, OPTIONS') {
+    const allowedList = String(process.env.ALLOWED_ORIGIN || 'https://zamblma.github.io')
+        .split(',')
+        .map(s => s.trim().replace(/\/+$/, ''))
+        .filter(Boolean);
+    const origin = String(req.headers.origin || '').trim().replace(/\/+$/, '');
+    const fwdHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
+    const rawHost = String(req.headers.host || '').trim();
+    const sameOrigins = new Set([
+        fwdHost ? `https://${fwdHost}` : '',
+        rawHost ? `https://${rawHost}` : ''
+    ].filter(Boolean));
+
+    const isAllowedVercel = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin);
+    if (
+        origin && (
+            sameOrigins.has(origin) ||
+            allowedList.includes(origin) ||
+            origin === 'https://zamblma.github.io' ||
+            isAllowedVercel ||
+            origin.startsWith('http://localhost:') ||
+            origin.startsWith('http://127.0.0.1:')
+        )
+    ) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+    } else if (!origin && fwdHost) {
+        res.setHeader('Access-Control-Allow-Origin', `https://${fwdHost}`);
+    } else {
+        res.setHeader('Access-Control-Allow-Origin', allowedList[0] || (fwdHost ? `https://${fwdHost}` : 'https://zamblma.github.io'));
+    }
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Access-Control-Allow-Methods', methods);
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Firebase-Token');
+}
 
 export function getClientIp(req) {
     const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
@@ -39,13 +75,23 @@ export function isValidPluggyItemId(id) {
     return typeof id === 'string' && /^[0-9a-f-]{32,64}$/i.test(id.trim());
 }
 
-export async function verifyFirebaseUser(req) {
+function extractBearerToken(req) {
     const authHeader = String(req.headers.authorization || req.headers.Authorization || '').trim();
-    const match = authHeader.match(/^Bearer\s+([A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+)$/);
-    if (!match) {
-        return { ok: false, status: 401, error: 'Sessão não autenticada. Faça login no Aureon para usar esta API.' };
+    const bearerMatch = authHeader.match(/^Bearer\s+([A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+)$/);
+    if (bearerMatch) return bearerMatch[1];
+
+    const altHeader = String(req.headers['x-firebase-token'] || req.headers['X-Firebase-Token'] || '').trim();
+    if (/^[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+$/.test(altHeader)) return altHeader;
+
+    return '';
+}
+
+export async function verifyFirebaseUser(req) {
+    const idToken = extractBearerToken(req);
+    if (!idToken) {
+        return { ok: false, status: 401, error: 'Sessão não autenticada. Recarregue a página (Ctrl+F5) e faça login no Aureon.' };
     }
-    const idToken = match[1];
+
     const cacheKey = idToken.slice(-48);
     const cached = verifiedTokenCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now() && cached.token === idToken) {

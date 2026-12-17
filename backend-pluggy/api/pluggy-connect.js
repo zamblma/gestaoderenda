@@ -1,4 +1,4 @@
-import { verifyFirebaseUser, checkRateLimit, getClientIp, isValidPluggyItemId } from './_security.js';
+import { setSecureCors, verifyFirebaseUser, checkRateLimit, getClientIp, isValidPluggyItemId } from './_security.js';
 
 // Vercel Serverless Function — Gera Connect Token oficial da Pluggy
 // Variáveis de ambiente necessárias na Vercel:
@@ -6,38 +6,8 @@ import { verifyFirebaseUser, checkRateLimit, getClientIp, isValidPluggyItemId } 
 //   PLUGGY_CLIENT_SECRET
 //   ALLOWED_ORIGIN (opcional, padrão: https://zamblma.github.io)
 
-function setCors(req, res) {
-    const allowedList = String(process.env.ALLOWED_ORIGIN || 'https://zamblma.github.io')
-        .split(',')
-        .map(s => s.trim().replace(/\/+$/, ''))
-        .filter(Boolean);
-    const origin = (req.headers.origin || '').trim().replace(/\/+$/, '');
-    const host = (req.headers.host || '').trim();
-    const sameOriginHttps = host ? `https://${host}` : '';
-
-    if (
-        origin && (
-            origin === sameOriginHttps ||
-            allowedList.includes(origin) ||
-            origin === 'https://zamblma.github.io' ||
-            origin.startsWith('http://localhost:') ||
-            origin.startsWith('http://127.0.0.1:')
-        )
-    ) {
-        res.setHeader('Access-Control-Allow-Origin', origin);
-    } else if (sameOriginHttps && !origin) {
-        res.setHeader('Access-Control-Allow-Origin', sameOriginHttps);
-    } else {
-        res.setHeader('Access-Control-Allow-Origin', allowedList[0] || sameOriginHttps || 'https://zamblma.github.io');
-    }
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-}
-
 export default async function handler(req, res) {
-    setCors(req, res);
+    setSecureCors(req, res, 'GET, POST, OPTIONS');
     if (req.method === 'OPTIONS') return res.status(200).end();
 
     const authUser = await verifyFirebaseUser(req);
