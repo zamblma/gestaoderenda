@@ -589,9 +589,14 @@ function applyPreferencesUI() {
         document.body.classList.remove('privacy-mode');
     }
     const privIcon = document.getElementById('privacyToggleIcon');
+    const isPriv = document.body.classList.contains('privacy-mode');
     if (privIcon) {
-        privIcon.className = document.body.classList.contains('privacy-mode') ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye';
+        privIcon.className = isPriv ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye';
     }
+    const essPrivIcon = document.getElementById('essPrivacyIcon');
+    const essPrivTxt = document.getElementById('essPrivacyText');
+    if (essPrivIcon) essPrivIcon.className = isPriv ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye';
+    if (essPrivTxt) essPrivTxt.textContent = isPriv ? 'Mostrar' : 'Ocultar';
     applyExperienceModeUI();
 }
 
@@ -640,6 +645,13 @@ function toggleSidebar(force) {
 function updatePeriodLabel() {
     const lbl = document.getElementById('currentPeriodLabel');
     if (lbl) lbl.textContent = `${getShortMonthName(selectedMonth)} ${selectedYear}`;
+    const essLbl = document.getElementById('essPeriodLabel');
+    if (essLbl) essLbl.textContent = `${getMonthName(selectedMonth)} ${selectedYear}`;
+}
+
+function changeMonth(delta) {
+    if (delta < 0) prevMonth();
+    else nextMonth();
 }
 
 function prevMonth() {
@@ -1002,11 +1014,11 @@ function updateMeuPluggyGuideVisibility() {
 
 function clearSensitiveUI() {
     Object.keys(chartInstances).forEach(destroyChart);
-    ['recentTransactionsBody', 'incomeTableBody', 'expenseTableBody', 'investmentsTableBody', 'debtsTableBody', 'dreTableBody', 'budgetsContainer', 'goalsContainer', 'connectedBanksGrid', 'dashboardBanksStrip', 'aiChatMessages', 'apiConsoleLog'].forEach(id => {
+    ['recentTransactionsBody', 'incomeTableBody', 'expenseTableBody', 'investmentsTableBody', 'debtsTableBody', 'dreTableBody', 'budgetsContainer', 'goalsContainer', 'connectedBanksGrid', 'dashboardBanksStrip', 'aiChatMessages', 'apiConsoleLog', 'essTimelineList', 'essTopCatsList'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.innerHTML = '';
     });
-    ['execNetWorth', 'kpiSaldoVal', 'kpiReceitaVal', 'kpiDespesaVal', 'kpiEconomiaVal'].forEach(id => {
+    ['execNetWorth', 'kpiSaldoVal', 'kpiReceitaVal', 'kpiDespesaVal', 'kpiEconomiaVal', 'essBalanceVal', 'essInVal', 'essOutVal', 'essBankLiquidityVal'].forEach(id => {
         const el = document.getElementById(id);
         if (el) { el.textContent = 'R$ 0,00'; el.dataset.animVal = '0'; }
     });
@@ -1766,6 +1778,252 @@ function updateGettingStartedChecklist(transactions, budgets, goals) {
     }
 }
 
+/* ---------- ABA ESSENCIAL: O GIRO EM 3 SEGUNDOS ---------- */
+let essTimelineFilter = 'todos';
+let essLastMonthTxs = [];
+
+function setEssTimelineFilter(filter) {
+    essTimelineFilter = filter || 'todos';
+    document.querySelectorAll('#essTimelineFilterPills .ess-filter-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.filter === essTimelineFilter);
+    });
+    renderEssencialTimeline(essLastMonthTxs);
+}
+
+function formatRelativeShortDate(isoStr) {
+    if (!isoStr) return '—';
+    const clean = String(isoStr).split('T')[0];
+    const today = getTodayIsoDate();
+    if (clean === today) return 'Hoje';
+    const yest = new Date();
+    yest.setDate(yest.getDate() - 1);
+    const yestIso = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, '0')}-${String(yest.getDate()).padStart(2, '0')}`;
+    if (clean === yestIso) return 'Ontem';
+    const parts = clean.split('-');
+    if (parts.length === 3) return `${parts[2]}/${parts[1]}`;
+    return formatDate(clean);
+}
+
+function getEssCategoryVisual(cat, tipo) {
+    if (tipo === 'receita') return { icon: 'fa-arrow-trend-up', cls: 'in' };
+    const c = normalizeStr(cat || '');
+    if (c.includes('aliment') || c.includes('mercado')) return { icon: 'fa-utensils', cls: 'cat-food' };
+    if (c.includes('moradia') || c.includes('utilid')) return { icon: 'fa-house', cls: 'cat-home' };
+    if (c.includes('transp')) return { icon: 'fa-car', cls: 'cat-trans' };
+    if (c.includes('cartao')) return { icon: 'fa-credit-card', cls: 'cat-card' };
+    if (c.includes('saude')) return { icon: 'fa-heart-pulse', cls: 'cat-health' };
+    if (c.includes('lazer')) return { icon: 'fa-film', cls: 'cat-card' };
+    if (c.includes('educa')) return { icon: 'fa-graduation-cap', cls: 'cat-trans' };
+    return { icon: 'fa-bag-shopping', cls: 'out' };
+}
+
+function renderEssencialTimeline(monthTxs) {
+    const listEl = document.getElementById('essTimelineList');
+    const subEl = document.getElementById('essTimelineSub');
+    if (!listEl) return;
+
+    const visibleTxs = (monthTxs || [])
+        .filter(t => !isInternalTransfer(t))
+        .filter(t => essTimelineFilter === 'todos' || t.tipo === essTimelineFilter)
+        .sort(compareTxDateTimeDesc);
+
+    if (subEl) {
+        const label = essTimelineFilter === 'receita' ? 'entradas' : (essTimelineFilter === 'despesa' ? 'gastos' : 'movimentos');
+        subEl.textContent = `${visibleTxs.length} ${label} em ${getMonthName(selectedMonth)}`;
+    }
+
+    if (!visibleTxs.length) {
+        listEl.innerHTML = `
+            <div class="ess-empty-state">
+                <i class="fa-regular fa-face-smile"></i>
+                Nenhum movimento encontrado neste filtro.<br>
+                Toque em <strong>+ Nova Renda</strong> ou <strong>+ Novo Gasto</strong> acima para registrar em segundos.
+            </div>
+        `;
+        return;
+    }
+
+    listEl.innerHTML = visibleTxs.slice(0, 14).map(t => {
+        const isInc = t.tipo === 'receita';
+        const vis = getEssCategoryVisual(t.categoria, t.tipo);
+        const relDate = formatRelativeShortDate(t.data);
+        const tm = normalizeTimeHHMM(t.hora);
+        const statusDot = (t.status === 'Pendente') ? ' · <span style="color:var(--warning); font-weight:600;">Pendente</span>' : '';
+        return `
+            <div class="ess-tx-item">
+                <span class="ess-tx-icon ${vis.cls}"><i class="fa-solid ${vis.icon}"></i></span>
+                <div class="ess-tx-body" onclick="editTransaction('${esc(t.id)}')" title="Clique para editar">
+                    <div class="ess-tx-name">${esc(t.descricao)}</div>
+                    <div class="ess-tx-meta">
+                        <span>${esc(relDate)}${tm ? ' · ' + esc(tm) : ''}</span>
+                        <span>· ${esc(t.categoria || 'Outros')}</span>${statusDot}
+                    </div>
+                </div>
+                <div class="ess-tx-right">
+                    <span class="ess-tx-amount sensitive-val ${isInc ? 'in' : 'out'}">${isInc ? '+ ' : '- '}${formatMoney(t.valor)}</span>
+                    <div class="ess-tx-actions">
+                        <button type="button" class="action-btn" onclick="editTransaction('${esc(t.id)}')" title="Editar"><i class="fa-solid fa-pen"></i></button>
+                        <button type="button" class="action-btn danger" onclick="deleteTransaction('${esc(t.id)}')" title="Excluir"><i class="fa-solid fa-trash"></i></button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function renderEssencialDashboard(monthTxs, monthConfirmed, totalIncome, totalExpense, bankTotal) {
+    essLastMonthTxs = monthTxs || [];
+    const firstName = (currentUser?.displayName || '').split(' ')[0];
+    const greetEl = document.getElementById('essGreetingTitle');
+    if (greetEl) {
+        greetEl.textContent = firstName ? `Olá, ${firstName}! Veja o giro do seu dinheiro` : 'Veja o giro do seu dinheiro';
+    }
+    const essPeriodEl = document.getElementById('essPeriodLabel');
+    if (essPeriodEl) essPeriodEl.textContent = `${getMonthName(selectedMonth)} ${selectedYear}`;
+
+    const sobrou = subMoney(totalIncome, totalExpense);
+    const incCount = monthConfirmed.filter(t => t.tipo === 'receita').length;
+    const expCount = monthConfirmed.filter(t => t.tipo === 'despesa').length;
+    const usagePct = totalIncome > 0 ? Math.round((totalExpense / totalIncome) * 100) : (totalExpense > 0 ? 100 : 0);
+    const clampedBar = Math.max(0, Math.min(100, usagePct));
+    const savedPct = totalIncome > 0 ? Math.max(0, Math.round((sobrou / totalIncome) * 100)) : 0;
+
+    // Estado dinâmico do Cartão Principal (Economia / Saldo do Mês)
+    const heroCard = document.getElementById('essHeroCard');
+    const heroBadge = document.getElementById('essHeroBadge');
+    const heroLabel = document.getElementById('essHeroLabel');
+    const phraseEl = document.getElementById('essContextPhrase');
+
+    if (heroCard) {
+        heroCard.classList.remove('ess-state-positive', 'ess-state-warning', 'ess-state-danger');
+        if (sobrou < 0) {
+            heroCard.classList.add('ess-state-danger');
+            if (heroBadge) heroBadge.textContent = 'No aperto';
+            if (heroLabel) heroLabel.textContent = 'Saiu a mais no mês';
+            if (phraseEl) phraseEl.innerHTML = `Atenção: seus gastos passaram da sua renda em <strong>${formatMoney(Math.abs(sobrou))}</strong> neste mês.`;
+        } else if (totalIncome > 0 && usagePct >= 80) {
+            heroCard.classList.add('ess-state-warning');
+            if (heroBadge) heroBadge.textContent = 'Atenção';
+            if (heroLabel) heroLabel.textContent = 'Sobrou (Sua Economia)';
+            if (phraseEl) phraseEl.innerHTML = `Atenção: seus gastos já passaram de <strong>${usagePct}%</strong> da sua renda este mês.`;
+        } else if (totalIncome > 0) {
+            heroCard.classList.add('ess-state-positive');
+            if (heroBadge) heroBadge.textContent = savedPct >= 20 ? 'Ótimo ritmo' : 'No azul';
+            if (heroLabel) heroLabel.textContent = 'Sobrou (Sua Economia)';
+            if (phraseEl) phraseEl.innerHTML = `Você economizou <strong>${savedPct}%</strong> do que ganhou em ${getMonthName(selectedMonth)} — excelente controle!`;
+        } else {
+            heroCard.classList.add('ess-state-positive');
+            if (heroBadge) heroBadge.textContent = 'Comece agora';
+            if (heroLabel) heroLabel.textContent = 'Sobrou (Sua Economia)';
+            if (phraseEl) phraseEl.textContent = 'Cadastre o que entrou e o que saiu este mês para ver sua economia na hora.';
+        }
+    }
+
+    animateMoneyValue(document.getElementById('essBalanceVal'), sobrou);
+    animateMoneyValue(document.getElementById('essBankLiquidityVal'), bankTotal);
+    animateMoneyValue(document.getElementById('essInVal'), totalIncome);
+    animateMoneyValue(document.getElementById('essOutVal'), totalExpense);
+
+    const inSub = document.getElementById('essInSub');
+    const outSub = document.getElementById('essOutSub');
+    if (inSub) inSub.textContent = `${incCount} recebimento${incCount === 1 ? '' : 's'} confirmado${incCount === 1 ? '' : 's'}`;
+    if (outSub) outSub.textContent = `${expCount} gasto${expCount === 1 ? '' : 's'} no período`;
+
+    // Bloco 3: Barra de progresso do Giro / Uso da Renda
+    const usagePctEl = document.getElementById('essUsagePct');
+    const usageFill = document.getElementById('essUsageBarFill');
+    const usageTrack = document.getElementById('essUsageBarTrack');
+    const usageSub = document.getElementById('essUsageSub');
+    if (usagePctEl) usagePctEl.textContent = `${usagePct}%`;
+    if (usageTrack) usageTrack.setAttribute('aria-valuenow', String(clampedBar));
+    if (usageFill) {
+        usageFill.style.width = `${clampedBar}%`;
+        usageFill.style.background = usagePct >= 95
+            ? 'linear-gradient(90deg, #F43F5E, #E11D48)'
+            : usagePct >= 75
+                ? 'linear-gradient(90deg, #F59E0B, #FBBF24)'
+                : 'linear-gradient(90deg, #10B981, #34D399)';
+    }
+    if (usageSub) {
+        usageSub.textContent = totalIncome > 0
+            ? (usagePct > 100
+                ? `Passou ${usagePct - 100}% acima do que entrou no mês`
+                : `${usagePct}% da sua renda comprometida`)
+            : 'Adicione sua renda para ver o giro em %';
+    }
+
+    // Donut Minimalista: Seus Gastos vs. Sua Economia
+    const savedVisual = Math.max(0, sobrou);
+    const legOut = document.getElementById('essLegendOutVal');
+    const legSave = document.getElementById('essLegendSaveVal');
+    const legSaveTitle = document.getElementById('essLegendSaveTitle');
+    const centerPct = document.getElementById('essDonutCenterPct');
+    const centerLbl = document.getElementById('essDonutCenterLabel');
+
+    if (legOut) legOut.textContent = formatMoney(totalExpense);
+    if (legSave) legSave.textContent = formatMoney(Math.abs(sobrou));
+    if (legSaveTitle) legSaveTitle.textContent = sobrou < 0 ? 'Diferença negativa' : 'Sua Economia';
+    if (centerPct) centerPct.textContent = sobrou < 0 ? `${Math.min(999, usagePct)}%` : `${savedPct}%`;
+    if (centerLbl) centerLbl.textContent = sobrou < 0 ? 'da renda gasta' : 'guardado';
+
+    const donutCanvas = document.getElementById('essGiroDonutChart');
+    if (donutCanvas && typeof Chart !== 'undefined') {
+        destroyChart('essGiroDonutChart');
+        const hasValues = totalExpense > 0 || savedVisual > 0;
+        chartInstances['essGiroDonutChart'] = new Chart(donutCanvas, {
+            type: 'doughnut',
+            data: {
+                labels: hasValues ? ['Seus Gastos', 'Sua Economia'] : ['Sem lançamentos'],
+                datasets: [{
+                    data: hasValues ? [totalExpense, savedVisual] : [1],
+                    backgroundColor: hasValues ? ['#F43F5E', '#10B981'] : ['rgba(148,163,184,0.22)'],
+                    borderWidth: 0,
+                    hoverOffset: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '72%',
+                plugins: {
+                    legend: { display: false },
+                    tooltip: hasValues ? getChartTooltipOptions() : { enabled: false }
+                }
+            }
+        });
+    }
+
+    // Top 3 categorias onde mais saiu dinheiro
+    const topCatsEl = document.getElementById('essTopCatsList');
+    if (topCatsEl) {
+        const catTotals = {};
+        monthConfirmed.filter(t => t.tipo === 'despesa').forEach(t => {
+            const c = t.categoria || 'Outros';
+            catTotals[c] = addMoney(catTotals[c] || 0, t.valor || 0);
+        });
+        const sortedCats = Object.entries(catTotals).sort((a, b) => b[1] - a[1]).slice(0, 3);
+        if (!sortedCats.length) {
+            topCatsEl.innerHTML = '<div style="font-size:12.5px; color:var(--text-sec);">Seus principais gastos aparecerão aqui automaticamente.</div>';
+        } else {
+            topCatsEl.innerHTML = sortedCats.map(([cat, val]) => {
+                const pct = totalExpense > 0 ? Math.round((val / totalExpense) * 100) : 0;
+                const vis = getEssCategoryVisual(cat, 'despesa');
+                return `
+                    <div class="ess-top-cat-row">
+                        <div class="ess-top-cat-meta">
+                            <span><i class="fa-solid ${vis.icon}" style="color:var(--accent); font-size:11px;"></i>${esc(cat)}</span>
+                            <strong class="sensitive-val">${formatMoney(val)} · ${pct}%</strong>
+                        </div>
+                        <div class="ess-top-cat-bar"><div style="width:${Math.min(100, pct)}%;"></div></div>
+                    </div>
+                `;
+            }).join('');
+        }
+    }
+
+    renderEssencialTimeline(monthTxs);
+}
+
 function renderRule503020(monthConfirmed, totalIncome, totalExpense) {
     const needsCats = ['Moradia', 'Alimentação', 'Saúde', 'Utilidades', 'Educação', 'Impostos'];
     const expenses = monthConfirmed.filter(t => t.tipo === 'despesa');
@@ -1847,6 +2105,7 @@ async function renderDashboard() {
     const savingsRate = totalIncome > 0 ? (cashGen / totalIncome) * 100 : 0;
 
     updateGettingStartedChecklist(transactions, budgets, goals);
+    renderEssencialDashboard(monthTxs, monthConfirmed, totalIncome, totalExpense, bankTotal);
     renderRule503020(monthConfirmed, totalIncome, totalExpense);
     renderSafeToSpendAndInsights(transactions, banks, monthTxs, monthConfirmed, totalIncome, totalExpense, bankTotal);
     renderRecurringRadar(transactions);
@@ -4601,12 +4860,51 @@ function renderTxPresetChips(type) {
     });
 }
 
+/* ---------- MÁSCARA DE MOEDA BRL NO FORMULÁRIO DE LANÇAMENTO ---------- */
+let txMoneyMaskBound = false;
+function setTxMoneyInputValue(val) {
+    const hiddenEl = document.getElementById('tValor');
+    const dispEl = document.getElementById('tValorDisplay');
+    const num = parseFloat(String(val ?? '').replace(',', '.'));
+    if (!Number.isFinite(num) || num <= 0) {
+        if (hiddenEl) hiddenEl.value = '';
+        if (dispEl) dispEl.value = '';
+        return;
+    }
+    const clean = roundCents(num);
+    if (hiddenEl) hiddenEl.value = clean.toFixed(2);
+    if (dispEl) {
+        dispEl.value = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(clean);
+    }
+}
+
+function initTxCurrencyMask() {
+    if (txMoneyMaskBound) return;
+    const dispEl = document.getElementById('tValorDisplay');
+    const hiddenEl = document.getElementById('tValor');
+    if (!dispEl || !hiddenEl) return;
+    txMoneyMaskBound = true;
+
+    dispEl.addEventListener('input', () => {
+        const digits = dispEl.value.replace(/\D/g, '');
+        if (!digits) {
+            hiddenEl.value = '';
+            dispEl.value = '';
+            return;
+        }
+        const cents = parseInt(digits.slice(0, 12), 10) || 0;
+        const reais = cents / 100;
+        hiddenEl.value = reais.toFixed(2);
+        dispEl.value = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(reais);
+    });
+}
+
 function applyTxPreset(preset) {
     const descEl = document.getElementById('tDescricao');
     const catEl = document.getElementById('tCategoria');
     const clsEl = document.getElementById('tClassificacao');
     const recEl = document.getElementById('tRecorrencia');
-    const valEl = document.getElementById('tValor');
+    const valEl = document.getElementById('tValorDisplay') || document.getElementById('tValor');
     if (descEl) descEl.value = preset.desc;
     if (catEl) catEl.value = preset.cat;
     if (clsEl && preset.cls) clsEl.value = preset.cls;
@@ -4708,8 +5006,9 @@ async function openTransactionModal(type, editId, editData) {
     const isVirtual = !!(editData && editData.virtual);
     document.getElementById('transactionId').value = (!isVirtual && editId) ? editId : '';
     document.getElementById('transactionParentRecurringId').value = isVirtual ? (editData.parentRecurringId || '') : (editData?.parentRecurringId || '');
+    initTxCurrencyMask();
     document.getElementById('tDescricao').value = editData ? editData.descricao : '';
-    document.getElementById('tValor').value = editData ? editData.valor : '';
+    setTxMoneyInputValue(editData ? editData.valor : '');
     const resolvedDate = editData ? editData.data : getTodayIsoDate();
     document.getElementById('tData').value = resolvedDate;
     const horaEl = document.getElementById('tHora');
@@ -4789,7 +5088,7 @@ async function saveTransaction() {
         hasErr = true;
     }
     if (!Number.isFinite(rawValor) || valor <= 0) {
-        if (_core.setFieldError) _core.setFieldError('tValor', 'Informe um valor maior que R$ 0,00.');
+        if (_core.setFieldError) _core.setFieldError('tValorDisplay', 'Informe um valor maior que R$ 0,00.');
         hasErr = true;
     }
     if (!data || (_core.isValidIsoDate && !_core.isValidIsoDate(data))) {

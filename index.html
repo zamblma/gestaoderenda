@@ -27,7 +27,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=13">
+    <link rel="stylesheet" href="css/style.css?v=14">
 </head>
 <body class="app-locked" data-experience="simple">
 
@@ -204,10 +204,10 @@
 
             <!-- ==================== DASHBOARD ==================== -->
             <div id="dashboard" class="page active">
-                <div class="header-actions">
+                <div class="header-actions advanced-only">
                     <div>
-                        <h1 id="dashMainTitle">Seu Resumo Financeiro</h1>
-                        <p class="subtitle" id="dashMainSubtitle">Veja de forma simples quanto entrou, quanto saiu e quanto sobrou no mês.</p>
+                        <h1 id="dashMainTitle">Visão Executiva de Renda &amp; Patrimônio</h1>
+                        <p class="subtitle" id="dashMainSubtitle">Monitoramento consolidado de fluxo de caixa, contas bancárias, investimentos e renda passiva.</p>
                         <div class="sync-schedule-pill" title="O Open Finance via Pluggy coleta dados atualizados dos bancos automaticamente 1x por dia, por volta das 11:00">
                             <span class="sync-schedule-dot" aria-hidden="true"></span>
                             <i class="fa-regular fa-clock"></i>
@@ -216,10 +216,157 @@
                     </div>
                     <div class="header-btn-group">
                         <button class="btn btn-outline" onclick="openCashflowAnalysisModal()"><i class="fa-solid fa-magnifying-glass-chart"></i> Analisar Fluxo</button>
-                        <button class="btn btn-outline advanced-only" onclick="syncAllBanks()"><i class="fa-solid fa-arrows-rotate"></i> Sincronizar Bancos</button>
+                        <button class="btn btn-outline" onclick="syncAllBanks()"><i class="fa-solid fa-arrows-rotate"></i> Sincronizar Bancos</button>
                         <button class="btn btn-primary" onclick="openTransactionModal()"><i class="fa-solid fa-plus"></i> Novo Lançamento</button>
                     </div>
                 </div>
+
+                <!-- ==================== VISÃO ESSENCIAL (3 SEGUNDOS — NUBANK / ORGANIZZE) ==================== -->
+                <section id="essencialHub" class="ess-hub simple-only" aria-label="Resumo Essencial do Mês">
+                    <!-- Cabeçalho Essencial + Seletor de Mês + Botões Rápidos -->
+                    <div class="ess-topbar">
+                        <div class="ess-greeting-wrap">
+                            <h1 id="essGreetingTitle">Olá! Veja o giro do seu dinheiro</h1>
+                            <div class="ess-meta-row">
+                                <div class="ess-period-switcher" role="group" aria-label="Selecionar mês">
+                                    <button type="button" class="ess-period-btn" onclick="changeMonth(-1)" title="Mês anterior" aria-label="Mês anterior"><i class="fa-solid fa-chevron-left"></i></button>
+                                    <span id="essPeriodLabel" class="ess-period-label">Dezembro 2026</span>
+                                    <button type="button" class="ess-period-btn" onclick="changeMonth(1)" title="Próximo mês" aria-label="Próximo mês"><i class="fa-solid fa-chevron-right"></i></button>
+                                </div>
+                                <div class="sync-schedule-pill ess-sync-pill" title="O Open Finance via Pluggy coleta dados atualizados dos bancos automaticamente 1x por dia, por volta das 11:00">
+                                    <span class="sync-schedule-dot" aria-hidden="true"></span>
+                                    <i class="fa-regular fa-clock"></i>
+                                    <span>Open Finance: atualiza às <strong>11h00</strong></span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="ess-primary-actions">
+                            <button type="button" class="btn ess-cta-income" onclick="openTransactionModal('receita')">
+                                <i class="fa-solid fa-plus"></i> Nova Renda
+                            </button>
+                            <button type="button" class="btn ess-cta-expense" onclick="openTransactionModal('despesa')">
+                                <i class="fa-solid fa-minus"></i> Novo Gasto
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Cartão Principal de Destaque (Sobrou / Sua Economia) -->
+                    <div class="card ess-hero-card ess-state-positive" id="essHeroCard">
+                        <div class="ess-hero-top">
+                            <div class="ess-hero-label-wrap">
+                                <span class="ess-hero-badge" id="essHeroBadge">No azul</span>
+                                <span class="ess-hero-eyebrow" id="essHeroLabel">Sobrou (Sua Economia)</span>
+                            </div>
+                            <button type="button" class="ess-eye-btn" onclick="togglePrivacyMode()" title="Ocultar ou mostrar valores" aria-label="Ocultar ou mostrar valores">
+                                <i class="fa-regular fa-eye" id="essPrivacyIcon"></i>
+                                <span id="essPrivacyText">Ocultar</span>
+                            </button>
+                        </div>
+
+                        <div class="ess-hero-value sensitive-val" id="essBalanceVal">R$ 0,00</div>
+                        <p class="ess-hero-phrase" id="essContextPhrase">Cadastre o que entrou e o que saiu para acompanhar sua economia.</p>
+
+                        <div class="ess-hero-foot">
+                            <span class="ess-hero-pill"><i class="fa-solid fa-building-columns"></i> Em conta hoje: <strong class="sensitive-val" id="essBankLiquidityVal">R$ 0,00</strong></span>
+                            <button type="button" class="ess-hero-link" onclick="openCashflowAnalysisModal()"><i class="fa-solid fa-scale-balanced"></i> Conferir transferências</button>
+                        </div>
+                    </div>
+
+                    <!-- Resumo do Giro: 3 Blocos (Entrou · Saiu · Uso da Renda) -->
+                    <div class="ess-giro-grid">
+                        <div class="card ess-giro-card ess-giro-in" onclick="openTransactionModal('receita')" title="Clique para lançar nova renda">
+                            <div class="ess-giro-head">
+                                <span class="ess-giro-title">Entrou no mês</span>
+                                <span class="ess-giro-icon in"><i class="fa-solid fa-arrow-up"></i></span>
+                            </div>
+                            <div class="ess-giro-val sensitive-val" id="essInVal">R$ 0,00</div>
+                            <div class="ess-giro-sub" id="essInSub">0 recebimentos</div>
+                        </div>
+
+                        <div class="card ess-giro-card ess-giro-out" onclick="openTransactionModal('despesa')" title="Clique para lançar novo gasto">
+                            <div class="ess-giro-head">
+                                <span class="ess-giro-title">Saiu no mês</span>
+                                <span class="ess-giro-icon out"><i class="fa-solid fa-arrow-down"></i></span>
+                            </div>
+                            <div class="ess-giro-val sensitive-val" id="essOutVal">R$ 0,00</div>
+                            <div class="ess-giro-sub" id="essOutSub">0 gastos</div>
+                        </div>
+
+                        <div class="card ess-giro-card ess-giro-usage">
+                            <div class="ess-giro-head">
+                                <span class="ess-giro-title">Giro / Uso da Renda</span>
+                                <strong class="ess-usage-pct" id="essUsagePct">0%</strong>
+                            </div>
+                            <div class="ess-usage-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="essUsageBarTrack">
+                                <div class="ess-usage-fill" id="essUsageBarFill"></div>
+                            </div>
+                            <div class="ess-giro-sub" id="essUsageSub">0% da sua renda comprometida</div>
+                        </div>
+                    </div>
+
+                    <!-- Saúde Financeira (Donut Minimalista) + Extrato Linha do Tempo (Lado a Lado no Desktop) -->
+                    <div class="ess-main-grid">
+                        <div class="card ess-donut-card">
+                            <div class="ess-section-head">
+                                <div>
+                                    <h2>Saúde do seu mês</h2>
+                                    <p class="subtitle">Quanto foi gasto vs. quanto você guardou</p>
+                                </div>
+                                <button type="button" class="btn btn-outline btn-sm" onclick="openGoalModal()"><i class="fa-solid fa-bullseye"></i> Nova Meta</button>
+                            </div>
+
+                            <div class="ess-donut-wrap">
+                                <div class="ess-donut-canvas-box">
+                                    <canvas id="essGiroDonutChart"></canvas>
+                                    <div class="ess-donut-center">
+                                        <strong id="essDonutCenterPct">0%</strong>
+                                        <span id="essDonutCenterLabel">guardado</span>
+                                    </div>
+                                </div>
+                                <div class="ess-donut-legend">
+                                    <div class="ess-legend-item">
+                                        <span class="ess-legend-dot out"></span>
+                                        <div>
+                                            <small>Seus Gastos</small>
+                                            <strong class="sensitive-val" id="essLegendOutVal">R$ 0,00</strong>
+                                        </div>
+                                    </div>
+                                    <div class="ess-legend-item">
+                                        <span class="ess-legend-dot save"></span>
+                                        <div>
+                                            <small id="essLegendSaveTitle">Sua Economia</small>
+                                            <strong class="sensitive-val" id="essLegendSaveVal">R$ 0,00</strong>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="ess-top-cats">
+                                <div class="ess-top-cats-title">Onde mais saiu dinheiro</div>
+                                <div id="essTopCatsList" class="ess-top-cats-list"></div>
+                            </div>
+                        </div>
+
+                        <div class="card ess-timeline-card">
+                            <div class="ess-section-head">
+                                <div>
+                                    <h2>Últimos Movimentos</h2>
+                                    <p class="subtitle" id="essTimelineSub">Extrato simples do mês</p>
+                                </div>
+                                <div class="ess-filter-pills" id="essTimelineFilterPills">
+                                    <button type="button" class="ess-filter-pill active" data-filter="todos" onclick="setEssTimelineFilter('todos')">Tudo</button>
+                                    <button type="button" class="ess-filter-pill" data-filter="receita" onclick="setEssTimelineFilter('receita')">Entrou</button>
+                                    <button type="button" class="ess-filter-pill" data-filter="despesa" onclick="setEssTimelineFilter('despesa')">Saiu</button>
+                                </div>
+                            </div>
+                            <div id="essTimelineList" class="ess-timeline-list"></div>
+                            <div class="ess-timeline-footer">
+                                <button type="button" class="btn btn-outline btn-sm" onclick="navigate('despesas', document.querySelector('[data-page=despesas]'))">Ver todos os gastos</button>
+                                <button type="button" class="btn btn-outline btn-sm" onclick="navigate('receitas', document.querySelector('[data-page=receitas]'))">Ver todas as rendas</button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
 
                 <!-- Alerta Inteligente de Transferências Internas & Duplicatas -->
                 <div id="cashflowAuditBanner" class="audit-alert-banner" style="display:none;">
@@ -235,8 +382,8 @@
                     </div>
                 </div>
 
-                <!-- Ações Rápidas (1 clique — perfeito para iniciantes e rápido para todos) -->
-                <div class="quick-actions-grid">
+                <!-- Ações Rápidas (Modo Avançado) -->
+                <div class="quick-actions-grid advanced-only">
                     <button type="button" class="quick-action-btn income" onclick="openTransactionModal('receita')">
                         <div class="quick-action-icon"><i class="fa-solid fa-plus"></i></div>
                         <div class="quick-action-text">
@@ -350,8 +497,8 @@
                     </div>
                 </div>
 
-                <!-- 4 KPIs -->
-                <div class="grid-4">
+                <!-- 4 KPIs (Modo Avançado) -->
+                <div class="grid-4 advanced-only">
                     <div class="card kpi-card">
                         <div class="kpi-top">
                             <span class="kpi-title" data-simple-label="Dinheiro Guardado" data-adv-label="Saldo em Contas">Dinheiro Guardado</span>
@@ -386,8 +533,8 @@
                     </div>
                 </div>
 
-                <!-- Termômetro Diário ("Quanto posso gastar hoje?") + Insights + Radar de Assinaturas -->
-                <div class="grid-60-40" id="smartInsightsGrid">
+                <!-- Termômetro Diário ("Quanto posso gastar hoje?") + Insights + Radar de Assinaturas (Modo Avançado) -->
+                <div class="grid-60-40 advanced-only" id="smartInsightsGrid">
                     <div class="card safe-spend-card" id="safeToSpendCard">
                         <div class="safe-spend-head">
                             <div>
@@ -427,8 +574,8 @@
                     </div>
                 </div>
 
-                <!-- Cartão Didático: Regra 50 / 30 / 20 -->
-                <div class="card rule503020-card">
+                <!-- Cartão Didático: Regra 50 / 30 / 20 (Modo Avançado) -->
+                <div class="card rule503020-card advanced-only">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
                         <div>
                             <h2 style="margin-bottom:2px;">
@@ -490,8 +637,8 @@
                     <div class="banks-strip-grid" id="dashboardBanksStrip"></div>
                 </div>
 
-                <!-- Gráficos Principais -->
-                <div class="grid-60-40">
+                <!-- Gráficos Principais (Modo Avançado) -->
+                <div class="grid-60-40 advanced-only">
                     <div class="card">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
                             <div>
@@ -512,8 +659,8 @@
                     </div>
                 </div>
 
-                <!-- Tabela Recentes + Renda Ativa vs Passiva -->
-                <div class="grid-60-40" id="dashBottomGrid">
+                <!-- Tabela Recentes + Renda Ativa vs Passiva (Modo Avançado) -->
+                <div class="grid-60-40 advanced-only" id="dashBottomGrid">
                     <div class="card" id="dashRecentCard">
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
                             <h2 style="margin:0;">Últimos Lançamentos</h2>
@@ -1733,57 +1880,55 @@
         <div class="form-row">
             <div class="form-group">
                 <label>Quanto? (R$)</label>
-                <input type="number" class="form-control" id="tValor" placeholder="0,00" step="0.01">
+                <input type="text" inputmode="numeric" class="form-control mono" id="tValorDisplay" placeholder="R$ 0,00" autocomplete="off">
+                <input type="hidden" id="tValor">
             </div>
             <div class="form-group">
                 <label>Quando? (Data)</label>
                 <input type="date" class="form-control" id="tData" onchange="onTransactionDateChange()">
             </div>
         </div>
-        <div class="form-row">
+        <div class="form-group">
+            <label>Categoria</label>
+            <select class="form-control" id="tCategoria" onchange="onTransactionCategoryChange()">
+                <option value="Salário">Salário</option>
+                <option value="Pró-labore / PJ">Pró-labore / PJ</option>
+                <option value="Freelance / Consultoria">Freelance / Consultoria</option>
+                <option value="Dividendos / JCP">Dividendos / JCP</option>
+                <option value="Aluguéis / FIIs">Aluguéis / FIIs</option>
+                <option value="Rendimentos Renda Fixa">Rendimentos Renda Fixa</option>
+                <option value="Moradia">Moradia</option>
+                <option value="Alimentação">Alimentação</option>
+                <option value="Transporte">Transporte</option>
+                <option value="Lazer">Lazer</option>
+                <option value="Saúde">Saúde</option>
+                <option value="Educação">Educação</option>
+                <option value="Utilidades">Utilidades</option>
+                <option value="Cartão">Cartão</option>
+                <option value="Impostos">Impostos</option>
+                <option value="Transferência Interna">Transferência Interna (entre minhas contas)</option>
+                <option value="Outros">Outros</option>
+            </select>
+        </div>
+
+        <button type="button" class="more-options-toggle" id="txMoreOptionsBtn" onclick="toggleTxAdvancedFields()">
+            <i class="fa-solid fa-sliders"></i> Mais opções (horário, conta, recorrência, pagamento, status)
+        </button>
+
+        <div id="txAdvancedFields">
             <div class="form-group">
                 <label>Horário (Opcional)</label>
                 <input type="time" class="form-control" id="tHora">
             </div>
-            <div class="form-group">
-                <label>Categoria</label>
-                <select class="form-control" id="tCategoria" onchange="onTransactionCategoryChange()">
-                    <option value="Salário">Salário</option>
-                    <option value="Pró-labore / PJ">Pró-labore / PJ</option>
-                    <option value="Freelance / Consultoria">Freelance / Consultoria</option>
-                    <option value="Dividendos / JCP">Dividendos / JCP</option>
-                    <option value="Aluguéis / FIIs">Aluguéis / FIIs</option>
-                    <option value="Rendimentos Renda Fixa">Rendimentos Renda Fixa</option>
-                    <option value="Moradia">Moradia</option>
-                    <option value="Alimentação">Alimentação</option>
-                    <option value="Transporte">Transporte</option>
-                    <option value="Lazer">Lazer</option>
-                    <option value="Saúde">Saúde</option>
-                    <option value="Educação">Educação</option>
-                    <option value="Utilidades">Utilidades</option>
-                    <option value="Cartão">Cartão</option>
-                    <option value="Impostos">Impostos</option>
-                    <option value="Transferência Interna">Transferência Interna (entre minhas contas)</option>
-                    <option value="Outros">Outros</option>
-                </select>
-            </div>
-        </div>
+            <label class="check-pill" style="margin-bottom:8px; width:100%; border-radius:10px; padding:8px 12px;">
+                <input type="checkbox" id="tIgnoreTotals" onchange="onTransactionIgnoreTotalsChange()">
+                <span><strong>Transferência entre minhas contas</strong> (ex.: Itaú → Santander · não somar como receita nem despesa)</span>
+            </label>
 
-        <label class="check-pill" style="margin-bottom:8px; width:100%; border-radius:10px; padding:8px 12px;">
-            <input type="checkbox" id="tIgnoreTotals" onchange="onTransactionIgnoreTotalsChange()">
-            <span><strong>Transferência entre minhas contas</strong> (ex.: Itaú → Santander · não somar como receita nem despesa)</span>
-        </label>
-
-        <label class="check-pill" style="margin-bottom:12px; width:100%; border-radius:10px; padding:8px 12px;">
-            <input type="checkbox" id="tRememberCategoryRule">
-            <span><strong>Lembrar esta categoria</strong> sempre para lançamentos parecidos (aplica nos antigos e futuros)</span>
-        </label>
-
-        <button type="button" class="more-options-toggle" id="txMoreOptionsBtn" onclick="toggleTxAdvancedFields()">
-            <i class="fa-solid fa-sliders"></i> Mais opções (conta, recorrência, pagamento, status)
-        </button>
-
-        <div id="txAdvancedFields">
+            <label class="check-pill" style="margin-bottom:12px; width:100%; border-radius:10px; padding:8px 12px;">
+                <input type="checkbox" id="tRememberCategoryRule">
+                <span><strong>Lembrar esta categoria</strong> sempre para lançamentos parecidos (aplica nos antigos e futuros)</span>
+            </label>
             <div class="form-group" id="tClassificacaoWrap">
                 <label>Classificação de Renda</label>
                 <select class="form-control" id="tClassificacao">
@@ -2337,6 +2482,6 @@
 <div class="toast-container" id="toastContainer"></div>
 
 <script src="js/core-utils.js?v=1"></script>
-<script src="js/app.js?v=28"></script>
+<script src="js/app.js?v=29"></script>
 </body>
 </html>
