@@ -27,7 +27,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=14">
+    <link rel="stylesheet" href="css/style.css?v=15">
 </head>
 <body class="app-locked" data-experience="simple">
 
@@ -1741,6 +1741,15 @@
             <button class="close-modal" onclick="closeBankModal()"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <input type="hidden" id="bankId">
+        <div class="bank-pluggy-shortcut" id="bankPluggyShortcut">
+            <div>
+                <strong>Conexão automática via Pluggy?</strong>
+                <span>Você não precisa digitar agência nem conta — autorize direto pelo Open Finance.</span>
+            </div>
+            <button type="button" class="btn btn-success btn-sm" onclick="closeBankModal(); launchPluggyConnect();">
+                <i class="fa-solid fa-plug-circle-bolt"></i> Conectar via Pluggy
+            </button>
+        </div>
         <div class="form-row">
             <div class="form-group">
                 <label>Instituição Financeira</label>
@@ -1806,7 +1815,7 @@
             </div>
             <div class="form-group">
                 <label>Tipo de Conta</label>
-                <select class="form-control" id="bankAccountType">
+                <select class="form-control" id="bankAccountType" onchange="onBankAccountTypeChange()">
                     <option value="Conta Corrente">Conta Corrente</option>
                     <option value="Conta Poupança">Conta Poupança</option>
                     <option value="Conta PJ">Conta PJ (Empresarial)</option>
@@ -1821,30 +1830,55 @@
             <label>Nome do Banco / Instituição Personalizada</label>
             <input type="text" class="form-control" id="bankCustomInstitution" placeholder="Ex: Banco Sofisa Direto, Cresol, BS2...">
         </div>
-        <div class="form-row">
-            <div class="form-group">
-                <label>Método de Conexão</label>
-                <select class="form-control" id="bankMethod">
-                    <option value="Open Finance (Pluggy OAuth2)">Open Finance (Pluggy OAuth2)</option>
-                    <option value="Open Finance (Belvo)">Open Finance (Belvo)</option>
-                    <option value="API Direta (Client Key / mTLS)">API Direta (Client Key / mTLS)</option>
-                    <option value="Importação OFX / CSV">Importação OFX / CSV</option>
-                    <option value="Controle Manual">Controle Manual</option>
-                </select>
+        <div class="form-group">
+            <label>Método de Conexão</label>
+            <select class="form-control" id="bankMethod" onchange="onBankMethodChange()">
+                <option value="Open Finance (Pluggy OAuth2)">Open Finance (Pluggy OAuth2)</option>
+                <option value="Open Finance (Belvo)">Open Finance (Belvo)</option>
+                <option value="API Direta (Client Key / mTLS)">API Direta (Client Key / mTLS)</option>
+                <option value="Importação OFX / CSV">Importação OFX / CSV</option>
+                <option value="Controle Manual">Controle Manual</option>
+            </select>
+        </div>
+
+        <input type="hidden" id="bankAgencyAccount">
+
+        <!-- Campos separados e formatados para Agência e Conta (sem dúvida de digitação) -->
+        <div class="bank-acct-box" id="bankAgencyAccountGroup">
+            <div class="form-row" id="bankStandardAcctRow">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label for="bankAgencyInput">Agência <span class="field-hint-inline">(4 dígitos)</span></label>
+                    <input type="text" inputmode="numeric" maxlength="5" class="form-control mono" id="bankAgencyInput" placeholder="Ex: 0001 ou 9107" autocomplete="off">
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label for="bankAccountInput">Conta com dígito <span class="field-hint-inline">(auto-hífen)</span></label>
+                    <input type="text" inputmode="numeric" maxlength="14" class="form-control mono" id="bankAccountInput" placeholder="Ex: 55006-4" autocomplete="off">
+                </div>
             </div>
-            <div class="form-group">
-                <label>Agência / Conta (Mascarada)</label>
-                <input type="text" class="form-control mono" id="bankAgencyAccount" placeholder="Ag 0001 • CC 84920-1">
+            <div class="form-row" id="bankCardAcctRow" style="display:none;">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label for="bankCardNameInput">Nome / Bandeira do Cartão</label>
+                    <input type="text" maxlength="60" class="form-control" id="bankCardNameInput" placeholder="Ex: Mastercard Gold, Visa Platinum">
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label for="bankCardLast4Input">4 últimos dígitos <span class="field-hint-inline">(opcional)</span></label>
+                    <input type="text" inputmode="numeric" maxlength="4" class="form-control mono" id="bankCardLast4Input" placeholder="Ex: 4821" autocomplete="off">
+                </div>
+            </div>
+            <div class="bank-acct-preview" id="bankAgencyAccountPreview">
+                <i class="fa-solid fa-check-circle"></i>
+                <span>Formato salvo: <strong id="bankAgencyAccountPreviewVal">Ag 0001 • CC 55006-4</strong></span>
             </div>
         </div>
+
         <div class="form-row">
             <div class="form-group">
                 <label>Saldo Atual (R$)</label>
-                <input type="number" class="form-control" id="bankBalance" placeholder="10000" step="0.01">
+                <input type="number" class="form-control" id="bankBalance" placeholder="0,00" step="0.01">
             </div>
             <div class="form-group">
-                <label>Item ID / API Token (Opcional)</label>
-                <input type="text" class="form-control mono" id="bankApiKey" placeholder="item_of_882a91...">
+                <label>Item ID Pluggy <span class="field-hint-inline">(Opcional)</span></label>
+                <input type="text" class="form-control mono" id="bankApiKey" placeholder="Preenchido automático pelo Pluggy">
             </div>
         </div>
         <div class="toggle-row" style="padding:8px 0;">
@@ -2482,6 +2516,6 @@
 <div class="toast-container" id="toastContainer"></div>
 
 <script src="js/core-utils.js?v=1"></script>
-<script src="js/app.js?v=29"></script>
+<script src="js/app.js?v=30"></script>
 </body>
 </html>

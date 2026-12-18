@@ -4792,6 +4792,64 @@ select.field-invalid {
     }
 }
 
+/* Modal de Banco — Agência / Conta formatada + atalho Pluggy */
+.bank-pluggy-shortcut {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 11px 13px;
+    margin-bottom: 14px;
+    border-radius: var(--radius-md);
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(56, 189, 248, 0.08));
+    border: 1px solid rgba(16, 185, 129, 0.28);
+}
+.bank-pluggy-shortcut strong {
+    display: block;
+    font-size: 12.5px;
+    color: var(--text-main);
+    margin-bottom: 2px;
+}
+.bank-pluggy-shortcut span {
+    display: block;
+    font-size: 11.5px;
+    color: var(--text-sec);
+    line-height: 1.4;
+}
+.bank-acct-box {
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 12px;
+    margin-bottom: 14px;
+}
+.field-hint-inline {
+    font-weight: 500;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-left: 4px;
+}
+.bank-acct-preview {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border-color);
+    font-size: 11.5px;
+    color: var(--text-sec);
+}
+.bank-acct-preview i {
+    color: var(--success);
+    font-size: 12px;
+}
+.bank-acct-preview strong {
+    color: var(--text-main);
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+}
+
 /* Mobile-First: Área de toque confortável (>=44px) + Tabelas de Transações como Cards */
 @media (max-width: 768px) {
     .btn,

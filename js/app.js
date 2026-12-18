@@ -4728,7 +4728,140 @@ function onBankInstitutionChange() {
     if (isCustom && input) input.focus();
 }
 
+/* ---------- FORMATAÇÃO GUIADA DE AGÊNCIA / CONTA NO MODAL DE BANCO ---------- */
+let bankAccountMasksBound = false;
+
+function formatAgencyDigits(raw) {
+    return String(raw || '').replace(/\D/g, '').slice(0, 5);
+}
+
+function formatAccountWithDigit(raw) {
+    const clean = String(raw || '').toUpperCase().replace(/[^0-9X]/g, '').slice(0, 12);
+    if (clean.length <= 1) return clean;
+    return `${clean.slice(0, -1)}-${clean.slice(-1)}`;
+}
+
+function buildFormattedBankAccountLabel() {
+    const type = document.getElementById('bankAccountType')?.value || 'Conta Corrente';
+    const isCard = type === 'Cartão de Crédito';
+    if (isCard) {
+        const cardName = document.getElementById('bankCardNameInput')?.value.trim() || '';
+        const last4 = String(document.getElementById('bankCardLast4Input')?.value || '').replace(/\D/g, '').slice(0, 4);
+        if (cardName && last4) return `${cardName} • Final ${last4}`;
+        if (cardName) return cardName;
+        if (last4) return `Cartão • Final ${last4}`;
+        return 'Cartão de Crédito';
+    }
+    const ag = formatAgencyDigits(document.getElementById('bankAgencyInput')?.value || '');
+    const acc = formatAccountWithDigit(document.getElementById('bankAccountInput')?.value || '');
+    const prefix = type === 'Conta Poupança' ? 'CP' : (type === 'Conta PJ' ? 'PJ' : 'CC');
+    if (ag && acc) return `Ag ${ag} • ${prefix} ${acc}`;
+    if (ag) return `Ag ${ag}`;
+    if (acc) return `${prefix} ${acc}`;
+    return '';
+}
+
+function syncBankAccountPreview() {
+    const formatted = buildFormattedBankAccountLabel();
+    const hiddenEl = document.getElementById('bankAgencyAccount');
+    const prevVal = document.getElementById('bankAgencyAccountPreviewVal');
+    if (hiddenEl) hiddenEl.value = formatted;
+    if (prevVal) {
+        const isCard = document.getElementById('bankAccountType')?.value === 'Cartão de Crédito';
+        prevVal.textContent = formatted || (isCard ? 'Cartão • Final 4821' : 'Ag 0001 • CC 55006-4');
+    }
+}
+
+function onBankAccountTypeChange() {
+    const isCard = document.getElementById('bankAccountType')?.value === 'Cartão de Crédito';
+    const stdRow = document.getElementById('bankStandardAcctRow');
+    const cardRow = document.getElementById('bankCardAcctRow');
+    if (stdRow) stdRow.style.display = isCard ? 'none' : '';
+    if (cardRow) cardRow.style.display = isCard ? '' : 'none';
+    syncBankAccountPreview();
+}
+
+function onBankMethodChange() {
+    const method = document.getElementById('bankMethod')?.value || '';
+    const isEdit = !!document.getElementById('bankId')?.value;
+    const shortcut = document.getElementById('bankPluggyShortcut');
+    if (shortcut) {
+        shortcut.style.display = (!isEdit && /pluggy/i.test(method)) ? 'flex' : 'none';
+    }
+}
+
+function populateBankAccountInputsFromSaved(rawText, accountType) {
+    const agEl = document.getElementById('bankAgencyInput');
+    const accEl = document.getElementById('bankAccountInput');
+    const cardNameEl = document.getElementById('bankCardNameInput');
+    const cardLast4El = document.getElementById('bankCardLast4Input');
+    if (agEl) agEl.value = '';
+    if (accEl) accEl.value = '';
+    if (cardNameEl) cardNameEl.value = '';
+    if (cardLast4El) cardLast4El.value = '';
+
+    const txt = String(rawText || '').trim();
+    if (accountType === 'Cartão de Crédito') {
+        const last4Match = txt.match(/final\s*(\d{4})/i) || txt.match(/(\d{4})$/);
+        const cleanedName = txt.replace(/[•·-]?\s*final\s*\d{4}/i, '').trim();
+        if (cardNameEl) cardNameEl.value = cleanedName || txt;
+        if (cardLast4El && last4Match) cardLast4El.value = last4Match[1];
+    } else if (txt) {
+        // Aceita formatos como "Ag 9107 • CC 55006-4", "9107 55006-4", "2963 030824005", "0001 / 12345-6"
+        const explicitMatch = txt.match(/ag[eê]ncia?\s*[:.]?\s*(\d{3,5})\D+(?:cc|cp|pj|conta)?\s*[:.]?\s*([0-9xX-]{2,14})/i)
+            || txt.match(/^\s*(\d{3,5})[\s/•·-]+([0-9xX-]{3,14})\s*$/);
+        if (explicitMatch) {
+            if (agEl) agEl.value = formatAgencyDigits(explicitMatch[1]);
+            if (accEl) accEl.value = formatAccountWithDigit(explicitMatch[2]);
+        } else {
+            const digitsOnly = txt.replace(/[^0-9xX-]/g, '');
+            if (digitsOnly.length >= 3 && accEl) {
+                accEl.value = formatAccountWithDigit(digitsOnly);
+            }
+        }
+    }
+    onBankAccountTypeChange();
+    if (txt && !buildFormattedBankAccountLabel()) {
+        const hiddenEl = document.getElementById('bankAgencyAccount');
+        const prevVal = document.getElementById('bankAgencyAccountPreviewVal');
+        if (hiddenEl) hiddenEl.value = txt;
+        if (prevVal) prevVal.textContent = txt;
+    }
+}
+
+function initBankAccountMasks() {
+    if (bankAccountMasksBound) return;
+    bankAccountMasksBound = true;
+    const agEl = document.getElementById('bankAgencyInput');
+    const accEl = document.getElementById('bankAccountInput');
+    const cardNameEl = document.getElementById('bankCardNameInput');
+    const cardLast4El = document.getElementById('bankCardLast4Input');
+
+    if (agEl) {
+        agEl.addEventListener('input', () => {
+            agEl.value = formatAgencyDigits(agEl.value);
+            syncBankAccountPreview();
+        });
+    }
+    if (accEl) {
+        accEl.addEventListener('input', () => {
+            accEl.value = formatAccountWithDigit(accEl.value);
+            syncBankAccountPreview();
+        });
+    }
+    if (cardNameEl) {
+        cardNameEl.addEventListener('input', syncBankAccountPreview);
+    }
+    if (cardLast4El) {
+        cardLast4El.addEventListener('input', () => {
+            cardLast4El.value = cardLast4El.value.replace(/\D/g, '').slice(0, 4);
+            syncBankAccountPreview();
+        });
+    }
+}
+
 async function openBankModal(editId) {
+    initBankAccountMasks();
     document.getElementById('bankModal').classList.add('open');
     document.getElementById('bankId').value = editId || '';
     const instSelect = document.getElementById('bankInstitution');
@@ -4750,10 +4883,11 @@ async function openBankModal(editId) {
             onBankInstitutionChange();
             document.getElementById('bankAccountType').value = b.tipoConta;
             document.getElementById('bankMethod').value = b.metodo;
-            document.getElementById('bankAgencyAccount').value = b.agenciaConta || '';
+            populateBankAccountInputsFromSaved(b.agenciaConta || '', b.tipoConta);
             document.getElementById('bankBalance').value = b.saldo ?? 0;
             document.getElementById('bankApiKey').value = b.apiKey || '';
             document.getElementById('bankAutoSync').checked = b.autoSync !== false;
+            onBankMethodChange();
         }
     } else {
         document.getElementById('bankModalTitle').textContent = 'Conectar Instituição Bancária (API)';
@@ -4762,10 +4896,11 @@ async function openBankModal(editId) {
         onBankInstitutionChange();
         document.getElementById('bankAccountType').value = 'Conta Corrente';
         document.getElementById('bankMethod').value = 'Open Finance (Pluggy OAuth2)';
-        document.getElementById('bankAgencyAccount').value = '';
+        populateBankAccountInputsFromSaved('', 'Conta Corrente');
         document.getElementById('bankBalance').value = '';
         document.getElementById('bankApiKey').value = '';
         document.getElementById('bankAutoSync').checked = true;
+        onBankMethodChange();
     }
 }
 
@@ -4784,8 +4919,10 @@ async function saveBankConnection() {
     }
     const tipoConta = document.getElementById('bankAccountType').value;
     const metodo = document.getElementById('bankMethod').value;
-    const agenciaConta = document.getElementById('bankAgencyAccount').value.trim() || 'Ag 0001 • Conta API';
-    const saldo = parseFloat(document.getElementById('bankBalance').value) || 0;
+    const formattedAcct = buildFormattedBankAccountLabel();
+    const fallbackSaved = document.getElementById('bankAgencyAccount').value.trim();
+    const agenciaConta = formattedAcct || fallbackSaved || (tipoConta === 'Cartão de Crédito' ? 'Cartão de Crédito' : 'Ag 0001 • Conta API');
+    const saldo = roundCents(parseFloat(document.getElementById('bankBalance').value) || 0);
     const apiKey = document.getElementById('bankApiKey').value.trim() || ('of_' + Math.random().toString(36).slice(2, 10));
     const autoSync = document.getElementById('bankAutoSync').checked;
 
