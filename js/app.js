@@ -2426,6 +2426,10 @@ function getPluggyProxyBaseUrl() {
 }
 
 async function launchPluggyConnect(existingItemId) {
+    if (isDemoMode || !currentUser || currentUser.isDemo) {
+        showToast('Crie ou entre na sua conta (fora do Modo Demonstração) para conectar bancos via Pluggy.', 'warning');
+        return;
+    }
     const proxyBase = getPluggyProxyBaseUrl();
     if (!proxyBase) {
         appendApiLog('Configure primeiro a URL do seu Backend Proxy (pasta backend-pluggy publicada na Vercel).', 'warn');
@@ -2455,8 +2459,9 @@ async function launchPluggyConnect(existingItemId) {
                 if (itemId) await syncPluggyItem(itemId, false, false, 0);
             },
             onError: (err) => {
-                appendApiLog(`Erro no Pluggy Connect: ${err?.message || 'cancelado'}`, 'err');
-                showToast('Conexão Pluggy cancelada ou falhou.', 'warning');
+                const detail = err?.message || err?.data?.message || err?.error || 'conexão cancelada ou recusada';
+                appendApiLog(`Erro no Pluggy Connect: ${detail}`, 'err');
+                showToast(`Pluggy Connect: ${detail}`, 'warning');
             },
             onClose: () => {
                 appendApiLog('Janela do Pluggy Connect fechada.', 'info');

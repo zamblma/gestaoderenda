@@ -50,18 +50,32 @@ export default async function handler(req, res) {
             ? { itemId, options: { clientUserId: authUser.uid } }
             : { options: { clientUserId: authUser.uid } };
 
-        const tokRes = await fetch('https://api.pluggy.ai/connect_token', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-API-KEY': authData.apiKey
-            },
-            body: JSON.stringify(tokenBody)
-        });
-        const tokData = await tokRes.json();
+        const requestToken = async (bodyObj) => {
+            const r = await fetch('https://api.pluggy.ai/connect_token', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-API-KEY': authData.apiKey
+                },
+                body: JSON.stringify(bodyObj)
+            });
+            const d = await r.json().catch(() => ({}));
+            return { r, d };
+        };
+
+        let { r: tokRes, d: tokData } = await requestToken(tokenBody);
+        // Fallback sem `options` caso alguma conta Pluggy restrinja o campo `options.clientUserId`
+        if (!tokRes.ok && tokRes.status === 400) {
+            ({ r: tokRes, d: tokData } = await requestToken(itemId ? { itemId } : {}));
+        }
+
         if (!tokRes.ok || !tokData.accessToken) {
+            const pluggyDetail = tokData?.message || tokData?.error || tokData?.code || `HTTP ${tokRes.status}`;
+            const isLimit = /limit|quota|maximum|plan|upgrade|items/i.test(String(pluggyDetail));
             return res.status(tokRes.status || 500).json({
-                error: 'Não foi possível gerar o Connect Token da Pluggy.',
+                error: isLimit
+                    ? `Limite do plano gratuito da Pluggy atingido (${pluggyDetail}).`
+                    : `Não foi possível gerar o Connect Token da Pluggy (${pluggyDetail}).`,
                 details: tokData
             });
         }
