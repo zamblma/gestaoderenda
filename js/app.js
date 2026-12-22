@@ -2936,9 +2936,12 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
 
         // 3. Log detalhado de diagnóstico no console da API
         const updatedTime = data.lastUpdatedAt ? new Date(data.lastUpdatedAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+        const nextAutoStr = data.nextAutoSyncAt
+            ? ` · Próx. auto-sync: ${new Date(data.nextAutoSyncAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
+            : '';
         const execTag = data.executionStatus ? ` / ${data.executionStatus}` : '';
         appendApiLog(
-            `[${data.institution}] Pluggy status: ${data.status}${execTag} · Refresh: ${data.refreshStatus} · Coleta no banco: ${updatedTime}`,
+            `[${data.institution}] Pluggy status: ${data.status}${execTag} · Refresh: ${data.refreshStatus} · Coleta no banco: ${updatedTime}${nextAutoStr}`,
             needsReconnect ? 'warn' : 'info'
         );
         if (data.itemError) {
@@ -2955,9 +2958,10 @@ async function syncPluggyItem(itemId, silent = false, forceRefresh = false, retr
                 const billInfo = (d.type === 'CREDIT' && d.billSource) ? ` (${d.billSource}${d.billsCount ? `, ${d.billsCount} fatura(s)` : ''})` : '';
                 const usedStr = (d.type === 'CREDIT' && d.totalUsedCredit && Math.abs(d.totalUsedCredit - d.balance) >= 0.5) ? ` · Limite usado: ${formatMoney(d.totalUsedCredit)}` : '';
                 const autoInvStr = d.automaticallyInvestedBalance > 0 ? ` · Aplic. auto: ${formatMoney(d.automaticallyInvestedBalance)}` : '';
+                const pageStr = d.pagesFetched ? ` (${d.pagesFetched} pág.${d.createdAtAdded ? `, +${d.createdAtAdded} rec.` : ''}${d.truncated ? ', truncado' : ''})` : '';
                 const errPart = d.error ? ` · ERRO: ${d.error}` : '';
                 appendApiLog(
-                    `↳ ${d.institution} (${d.name}): ${d.endpoint.toUpperCase()} HTTP ${d.httpStatus}${balStr}${billInfo}${usedStr}${autoInvStr} · ${d.txCount} lançamento(s) · Mais recente: ${newestStr}${errPart}`,
+                    `↳ ${d.institution} (${d.name}): ${d.endpoint.toUpperCase()} HTTP ${d.httpStatus}${pageStr}${balStr}${billInfo}${usedStr}${autoInvStr} · ${d.txCount} lançamento(s) · Mais recente: ${newestStr}${errPart}`,
                     d.error ? 'err' : 'info'
                 );
             });

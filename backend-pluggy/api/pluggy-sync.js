@@ -205,28 +205,58 @@ async function fetchCreditCardBills(accId, headers) {
 
 async function fetchAccountTransactions(accId, fromIso, toIso, headers) {
     const rawTxs = [];
+    const seenIds = new Set();
     let usedEndpoint = 'v2';
     let lastStatus = 200;
     let errorMsg = null;
+    let pagesFetched = 0;
+    let truncated = false;
+    let createdAtAdded = 0;
 
-    let nextUrl = `https://api.pluggy.ai/v2/transactions?accountId=${encodeURIComponent(accId)}&dateFrom=${fromIso}&dateTo=${toIso}`;
-    let pageCount = 0;
+    // 1) Busca principal no /v2/transactions SEM dateTo futuro (evita qualquer corte por fuso/janela futura)
+    let nextUrl = `https://api.pluggy.ai/v2/transactions?accountId=${encodeURIComponent(accId)}&dateFrom=${fromIso}`;
     let v2Failed = false;
 
-    while (nextUrl && pageCount < 8) {
+    while (nextUrl && pagesFetched < 20) {
         const res = await fetch(nextUrl, { headers });
         lastStatus = res.status;
         if (!res.ok) {
             const errTxt = await res.text().catch(() => '');
             errorMsg = `v2 HTTP ${res.status}: ${errTxt.slice(0, 140)}`;
-            if (pageCount === 0) v2Failed = true;
+            if (pagesFetched === 0) v2Failed = true;
             break;
         }
         const data = await res.json();
         const batch = Array.isArray(data.results) ? data.results : [];
-        rawTxs.push(...batch);
+        for (const tx of batch) {
+            if (tx?.id) {
+                if (seenIds.has(tx.id)) continue;
+                seenIds.add(tx.id);
+            }
+            rawTxs.push(tx);
+        }
         nextUrl = resolveNextV2Url(data.next);
-        pageCount++;
+        pagesFetched++;
+    }
+    if (nextUrl) truncated = true;
+
+    // 2) Complemento com createdAtFrom (últimos 7 dias): captura lançamentos recém-liquidados pela Pluggy mesmo com data retroativa/pendente
+    if (!v2Failed) {
+        try {
+            const recentFrom = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+            const recentUrl = `https://api.pluggy.ai/v2/transactions?accountId=${encodeURIComponent(accId)}&createdAtFrom=${recentFrom}`;
+            const rRes = await fetch(recentUrl, { headers });
+            if (rRes.ok) {
+                const rData = await rRes.json();
+                const rBatch = Array.isArray(rData.results) ? rData.results : [];
+                for (const tx of rBatch) {
+                    if (tx?.id && seenIds.has(tx.id)) continue;
+                    if (tx?.id) seenIds.add(tx.id);
+                    rawTxs.push(tx);
+                    createdAtAdded++;
+                }
+            }
+        } catch (e) { /* silencioso */ }
     }
 
     if (v2Failed) {
@@ -234,7 +264,7 @@ async function fetchAccountTransactions(accId, fromIso, toIso, headers) {
         errorMsg = null;
         let page = 1;
         let totalPages = 1;
-        while (page <= totalPages && page <= 5) {
+        while (page <= totalPages && page <= 8) {
             const v1Url = `https://api.pluggy.ai/transactions?accountId=${encodeURIComponent(accId)}&from=${fromIso}&to=${toIso}&pageSize=500&page=${page}`;
             const res = await fetch(v1Url, { headers });
             lastStatus = res.status;
@@ -247,12 +277,17 @@ async function fetchAccountTransactions(accId, fromIso, toIso, headers) {
             const data = await res.json();
             totalPages = parseInt(data.totalPages || '1', 10) || 1;
             const batch = Array.isArray(data.results) ? data.results : [];
-            rawTxs.push(...batch);
+            for (const tx of batch) {
+                if (tx?.id && seenIds.has(tx.id)) continue;
+                if (tx?.id) seenIds.add(tx.id);
+                rawTxs.push(tx);
+            }
+            pagesFetched++;
             page++;
         }
     }
 
-    return { rawTxs, usedEndpoint, lastStatus, errorMsg };
+    return { rawTxs, usedEndpoint, lastStatus, errorMsg, pagesFetched, truncated, createdAtAdded };
 }
 
 export default async function handler(req, res) {
@@ -366,7 +401,7 @@ export default async function handler(req, res) {
                 isCreditCard ? fetchCreditCardBills(acc.id, headers) : Promise.resolve([])
             ]);
 
-            const { rawTxs, usedEndpoint, lastStatus, errorMsg } = txResult;
+            const { rawTxs, usedEndpoint, lastStatus, errorMsg, pagesFetched, truncated, createdAtAdded } = txResult;
 
             let accNewest = '';
             let accOldest = '';
@@ -565,6 +600,9 @@ export default async function handler(req, res) {
                 accountUpdatedAt: resolvedUpdatedAt,
                 endpoint: usedEndpoint,
                 httpStatus: lastStatus,
+                pagesFetched,
+                truncated,
+                createdAtAdded,
                 txCount: accValidCount,
                 newestDate: accNewest || null,
                 oldestDate: accOldest || null,
